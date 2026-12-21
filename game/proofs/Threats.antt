@@ -1,0 +1,258 @@
+-- Winning by threats: what the search has found when it finds a move.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.OnTop use Lands, landing_is
+use Rattle.unbeatable.specs as specs
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, eqb, false, inl, inr, ltb, not, refl, true, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub Test : Type 0
+Test = ℕ → ℕ → Bool
+
+-- One test passes whenever the other does.
+abbrev pub Weaker : (weak strong : Test) → Type 0
+Weaker weak strong = (machine human : ℕ) → strong machine human ≡ true → weak machine human ≡ true
+
+pub first_of_both : (a b : Bool) → cond a b false ≡ true → (a ≡ true) × (b ≡ true)
+first_of_both true b is = (refl, is)
+first_of_both false b is = absurd (cc only is)
+
+both_of : (a b : Bool) → a ≡ true → b ≡ true → cond a b false ≡ true
+both_of a b is_a is_b = ap (λ it. cond it b false) is_a ∙ is_b
+
+-- If `finishing` finds a column, a piece there makes four in a row.
+pub finishes :
+    (left from cells taken column : ℕ) → specs.finishing left from cells taken ≡ Some column
+    → (cell : ℕ) × (specs.landing taken column ≡ Some cell)
+    × (specs.four_in_a_row (specs.with_cell cells cell) ≡ true)
+finishes zero _ _ _ _ is = absurd (cc only is)
+finishes (suc left) from cells taken column is =
+    go (specs.landing taken from) refl is (finishes left (suc from) cells taken column)
+  where
+    Found : Type 0
+    Found = (cell : ℕ) × (specs.landing taken column ≡ Some cell)
+        × (specs.four_in_a_row (specs.with_cell cells cell) ≡ true)
+    go :
+        (it : Option ℕ) → specs.landing taken from ≡ it
+        → cond (elim it [ None ↦ false | Some cell ↦ specs.four_in_a_row (specs.with_cell cells cell) ])
+            (Some from) (specs.finishing left (suc from) cells taken) ≡ Some column
+        → (specs.finishing left (suc from) cells taken ≡ Some column → Found) → Found
+    go None _ is later = later is
+    go (Some cell) lands is later = here (specs.four_in_a_row (specs.with_cell cells cell)) refl is
+      where
+        here :
+            (four : Bool) → specs.four_in_a_row (specs.with_cell cells cell) ≡ four
+            → cond four (Some from) (specs.finishing left (suc from) cells taken) ≡ Some column → Found
+        here true wins is =
+            let same : from ≡ column = cc only is in
+            (cell, subst (λ it. specs.landing taken it ≡ Some cell) same lands, wins)
+        here false _ is = later is
+
+-- A full board has no legal move.
+full_has_none : (column : ℕ) → specs.landing 279258638311359 column ≡ None
+full_has_none zero = refl
+full_has_none (suc zero) = refl
+full_has_none (suc (suc zero)) = refl
+full_has_none (suc (suc (suc zero))) = refl
+full_has_none (suc (suc (suc (suc zero)))) = refl
+full_has_none (suc (suc (suc (suc (suc zero))))) = refl
+full_has_none (suc (suc (suc (suc (suc (suc zero)))))) = refl
+full_has_none (suc (suc (suc (suc (suc (suc (suc more))))))) =
+    let column = suc (suc (suc (suc (suc (suc (suc more)))))) in
+    let none : ltb column 7 ≡ false = grind in
+    ap (λ it. cond it (specs.lowest_empty 6 (7 * column) 279258638311359) None) none
+
+pub not_full_if_legal :
+    (taken column cell : ℕ) → specs.landing taken column ≡ Some cell → specs.is_full taken ≡ false
+not_full_if_legal taken column cell is = go (specs.is_full taken) refl
+  where
+    go : (it : Bool) → specs.is_full taken ≡ it → specs.is_full taken ≡ false
+    go false fine = fine
+    go true full =
+        let same : taken ≡ 279258638311359 = grind only full in
+        absurd (cc only (is, ap (λ it. specs.landing it column) same, full_has_none column))
+
+-- `beats_all` is about each column.
+pub beats_each :
+    (good : Test) (left from machine human column : ℕ) → specs.beats_all good left from machine human ≡ true
+    → from ≤ column → column < from + left → specs.beats good machine human column ≡ true
+beats_each good zero from machine human column _ low high = absurd (omega only (low, high))
+beats_each good (suc left) from machine human column is low high =
+    let (first, rest) = first_of_both (specs.beats good machine human from) _ is in
+    let cases : (from ≡ column) ⊎ (suc from ≤ column) = omega only low in
+    elim cases [
+      inl same ↦ subst (λ it. specs.beats good machine human it ≡ true) same first
+      | inr later ↦ beats_each good left (suc from) machine human column rest later (omega only high)
+    ]
+
+-- What it says of a legal move of yours.
+pub beaten :
+    (good : Test) (machine human column cell : ℕ) → specs.beats good machine human column ≡ true
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → (specs.four_in_a_row (specs.with_cell human cell) ≡ false) × (good machine (specs.with_cell human cell) ≡ true)
+beaten good machine human column cell is lands =
+    go (specs.four_in_a_row (specs.with_cell human cell)) refl
+      (ap (λ it. elim it [
+          None ↦ true
+          | Some at ↦ cond (specs.four_in_a_row (specs.with_cell human at)) false (good machine (specs.with_cell human at))
+        ]) (sym lands) ∙ is)
+  where
+    go :
+        (four : Bool) → specs.four_in_a_row (specs.with_cell human cell) ≡ four
+        → cond four false (good machine (specs.with_cell human cell)) ≡ true
+        → (specs.four_in_a_row (specs.with_cell human cell) ≡ false) × (good machine (specs.with_cell human cell) ≡ true)
+    go true _ is = absurd (cc only is)
+    go false safe is = (safe, is)
+
+abbrev At : (good : Test) (machine human : ℕ) → Option ℕ → Bool
+At good machine human it =
+    elim it [
+      None ↦ true
+      | Some at ↦ cond (specs.four_in_a_row (specs.with_cell human at)) false (good machine (specs.with_cell human at))
+    ]
+
+beats_weaker :
+    (weak strong : Test) → Weaker weak strong → (machine human column : ℕ)
+    → specs.beats strong machine human column ≡ true → specs.beats weak machine human column ≡ true
+beats_weaker weak strong weaker machine human column = go (specs.landing (bit_or machine human) column)
+  where
+    go : (it : Option ℕ) → At strong machine human it ≡ true → At weak machine human it ≡ true
+    go None _ = refl
+    go (Some cell) is = here (specs.four_in_a_row (specs.with_cell human cell)) is
+      where
+        here :
+            (four : Bool) → cond four false (strong machine (specs.with_cell human cell)) ≡ true
+            → cond four false (weak machine (specs.with_cell human cell)) ≡ true
+        here true is = absurd (cc only is)
+        here false is = weaker machine (specs.with_cell human cell) is
+
+pub beats_all_weaker :
+    (weak strong : Test) → Weaker weak strong → (left from machine human : ℕ)
+    → specs.beats_all strong left from machine human ≡ true → specs.beats_all weak left from machine human ≡ true
+beats_all_weaker weak strong weaker zero from machine human _ = refl
+beats_all_weaker weak strong weaker (suc left) from machine human is =
+    let (first, rest) = first_of_both (specs.beats strong machine human from) _ is in
+    both_of _ _ (beats_weaker weak strong weaker machine human from first)
+      (beats_all_weaker weak strong weaker left (suc from) machine human rest)
+
+-- What the search has found.
+abbrev pub Pressed : (good : Test) (machine human column : ℕ) → Type 0
+Pressed good machine human column =
+    (cell : ℕ) × (specs.landing (bit_or machine human) column ≡ Some cell)
+    × (specs.is_some (specs.finishing 7 0 (specs.with_cell machine cell) (bit_or (specs.with_cell machine cell) human)) ≡ true)
+    × (specs.beats_all good 7 0 (specs.with_cell machine cell) human ≡ true)
+
+pressed :
+    (good : Test) (machine human column : ℕ) → specs.presses good machine human column ≡ true
+    → Pressed good machine human column
+pressed good machine human column = go (specs.landing (bit_or machine human) column) refl
+  where
+    go :
+        (it : Option ℕ) → specs.landing (bit_or machine human) column ≡ it
+        → elim it [
+          None ↦ false
+          | Some cell ↦
+            cond (specs.is_some (specs.finishing 7 0 (specs.with_cell machine cell) (bit_or (specs.with_cell machine cell) human)))
+              (specs.beats_all good 7 0 (specs.with_cell machine cell) human) false
+        ] ≡ true
+        → Pressed good machine human column
+    go None _ is = absurd (cc only is)
+    go (Some cell) lands is =
+        let (threat, rest) = first_of_both (specs.is_some (specs.finishing 7 0 (specs.with_cell machine cell) (bit_or (specs.with_cell machine cell) human))) _ is in
+        (cell, lands, threat, rest)
+
+presses_if :
+    (good : Test) (machine human column : ℕ) → Pressed good machine human column
+    → specs.presses good machine human column ≡ true
+presses_if good machine human column (cell, lands, threat, rest) =
+    ap (λ it. elim it [
+        None ↦ false
+        | Some cell ↦
+          cond (specs.is_some (specs.finishing 7 0 (specs.with_cell machine cell) (bit_or (specs.with_cell machine cell) human)))
+            (specs.beats_all good 7 0 (specs.with_cell machine cell) human) false
+      ]) lands
+    ∙ both_of _ _ threat rest
+
+presses_weaker :
+    (weak strong : Test) → Weaker weak strong → (machine human column : ℕ)
+    → specs.presses strong machine human column ≡ true → specs.presses weak machine human column ≡ true
+presses_weaker weak strong weaker machine human column is =
+    let (cell, lands, threat, rest) = pressed strong machine human column is in
+    presses_if weak machine human column
+      (cell, lands, threat, beats_all_weaker weak strong weaker 7 0 (specs.with_cell machine cell) human rest)
+
+pressing_is :
+    (good : Test) (left from machine human column : ℕ) → specs.pressing good left from machine human ≡ Some column
+    → specs.presses good machine human column ≡ true
+pressing_is _ zero _ _ _ _ is = absurd (cc only is)
+pressing_is good (suc left) from machine human column is =
+    go (specs.presses good machine human from) refl is (pressing_is good left (suc from) machine human column)
+  where
+    go :
+        (it : Bool) → specs.presses good machine human from ≡ it
+        → cond it (Some from) (specs.pressing good left (suc from) machine human) ≡ Some column
+        → (specs.pressing good left (suc from) machine human ≡ Some column → specs.presses good machine human column ≡ true)
+        → specs.presses good machine human column ≡ true
+    go true here is _ =
+        let same : from ≡ column = cc only is in subst (λ it. specs.presses good machine human it ≡ true) same here
+    go false _ is later = later is
+
+pressing_weaker :
+    (weak strong : Test) → Weaker weak strong → (left from machine human : ℕ)
+    → specs.is_some (specs.pressing strong left from machine human) ≡ true
+    → specs.is_some (specs.pressing weak left from machine human) ≡ true
+pressing_weaker _ _ _ zero _ _ _ is = absurd (cc only is)
+pressing_weaker weak strong weaker (suc left) from machine human is =
+    go (specs.presses weak machine human from) refl (specs.presses strong machine human from) refl is
+      (pressing_weaker weak strong weaker left (suc from) machine human)
+  where
+    go :
+        (new : Bool) → specs.presses weak machine human from ≡ new
+        → (old : Bool) → specs.presses strong machine human from ≡ old
+        → specs.is_some (cond old (Some from) (specs.pressing strong left (suc from) machine human)) ≡ true
+        → (specs.is_some (specs.pressing strong left (suc from) machine human) ≡ true
+          → specs.is_some (specs.pressing weak left (suc from) machine human) ≡ true)
+        → specs.is_some (cond new (Some from) (specs.pressing weak left (suc from) machine human)) ≡ true
+    go true _ _ _ _ _ = refl
+    go false _ false _ is later = later is
+    go false none true some _ _ = absurd (cc only (none, presses_weaker weak strong weaker machine human from some))
+
+abbrev Way : (good : Test) (machine human : ℕ) → Option ℕ → Option ℕ
+Way good machine human it = specs.or_else it (specs.pressing good 7 0 machine human)
+
+-- What can be forced with some threats can be forced with one more.
+pub one_more : (depth : ℕ) → Weaker (specs.can_force (suc depth)) (specs.can_force depth)
+one_more zero machine human is =
+    go (specs.finishing 7 0 machine (bit_or machine human)) refl is
+  where
+    go :
+        (it : Option ℕ) → specs.finishing 7 0 machine (bit_or machine human) ≡ it
+        → specs.is_some (specs.finishing 7 0 machine (bit_or machine human)) ≡ true
+        → specs.can_force (suc zero) machine human ≡ true
+    go (Some column) wins _ = ap (λ it. specs.is_some (Way (specs.can_force zero) machine human it)) wins
+    go None none is = absurd (cc only (is, ap specs.is_some none))
+one_more (suc depth) machine human is =
+    go (specs.finishing 7 0 machine (bit_or machine human)) refl is
+      (pressing_weaker (specs.can_force (suc depth)) (specs.can_force depth) (one_more depth) 7 0 machine human)
+  where
+    go :
+        (it : Option ℕ) → specs.finishing 7 0 machine (bit_or machine human) ≡ it
+        → specs.is_some (Way (specs.can_force depth) machine human (specs.finishing 7 0 machine (bit_or machine human))) ≡ true
+        → (specs.is_some (specs.pressing (specs.can_force depth) 7 0 machine human) ≡ true
+          → specs.is_some (specs.pressing (specs.can_force (suc depth)) 7 0 machine human) ≡ true)
+        → specs.can_force (suc (suc depth)) machine human ≡ true
+    go (Some column) wins _ _ = ap (λ it. specs.is_some (Way (specs.can_force (suc depth)) machine human it)) wins
+    go None none is later =
+        ap (λ it. specs.is_some (Way (specs.can_force (suc depth)) machine human it)) none
+        ∙ later (sym (ap (λ it. specs.is_some (Way (specs.can_force depth) machine human it)) none) ∙ is)
+
+-- The move that the program makes when it can force a win but not win at once.
+pub forced_is :
+    (depth machine human column : ℕ)
+    → specs.finishing 7 0 machine (bit_or machine human) ≡ None
+    → specs.forced (suc depth) machine human ≡ Some column
+    → Pressed (specs.can_force depth) machine human column
+forced_is depth machine human column none is =
+    let found : specs.pressing (specs.can_force depth) 7 0 machine human ≡ Some column =
+      sym (ap (λ it. specs.or_else it (specs.pressing (specs.can_force depth) 7 0 machine human)) none) ∙ is in
+    pressed (specs.can_force depth) machine human column (pressing_is (specs.can_force depth) 7 0 machine human column found)

@@ -1,0 +1,48 @@
+-- The proof that the program can't be beaten.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.Check.All use r1
+from Rattle.unbeatable.crate.proofs.Count use empty_below
+from Rattle.unbeatable.crate.proofs.Game use Safe, Sound, all_games, ready
+from Rattle.unbeatable.crate.proofs.Table.All use t1
+from Rattle.unbeatable.crate.proofs.Tree use agrees, every_column, joined, listed, ordered
+from Rattle.unbeatable.crate.proofs.Ways use all_sound
+use Rattle.unbeatable.specs as specs
+from Rattle.unbeatable.specs.Tables use tables
+from Rattle.unbeatable.types use ways-WAYS
+from native.Bits use test_bit
+from RattleGenerated.Prelude use [], bit_or, length, refl, true, ℕ, ◌*◌, ◌<◌, ◌^◌, ◌≡◌
+
+pub in_order : specs.all_in_order specs.tables ≡ true
+unfolding tables
+in_order = refl
+
+are_columns : every_column specs.tables ≡ true
+unfolding tables
+are_columns = refl
+
+is_ordered : ordered 0 (2 ^ 64) t1 ≡ true
+is_ordered = refl
+
+is_table : listed t1 [] ≡ joined specs.tables
+unfolding tables
+is_table = refl
+
+are_sound : all_sound ways-WAYS ways-WAYS ≡ true
+are_sound = refl
+
+beginning : Safe t1 specs.opening 0
+beginning = ready refl
+
+sound : Sound t1 specs.tables
+sound = (r1, agrees t1 specs.tables (2 ^ 64) is_ordered are_columns is_table, are_sound)
+
+at_first : (rounds : ℕ) → 20 < rounds → empty_below 49 (bit_or specs.opening 0) < 2 * rounds
+unfolding test_bit
+at_first rounds enough =
+    let empty : empty_below 49 (bit_or specs.opening 0) ≡ 41 = refl in
+    omega only (enough, empty)
+
+pub unbeatable : specs.Unbeatable
+unbeatable moves =
+    let (no_win, no_draw, ends) = all_games t1 specs.tables sound moves specs.opening 0 beginning in
+    (no_win, no_draw, λ enough. ends (at_first (length moves) enough))

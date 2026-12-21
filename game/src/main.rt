@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A game of four in a row that you can't win.
+//!
+//! Give it your moves so far, as in `unbeatable 4435`, and it prints its own
+//! moves and how the game stands. It moves first.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod table;
+mod ways;
+
+use std::env;
+use std::io;
+use table::{TABLES, table};
+use ways::WAYS;
+
+const OUTPUT: u32 = 1;
+const OPENING: u64 = 1 << 21;
+const FULL: u64 = 279258638311359;
+
+const I_WIN: [u8; 7] = *b"I win.\n";
+const YOUR_MOVE: [u8; 11] = *b"Your move.\n";
+const NOT_A_MOVE: [u8; 17] = *b"Not a legal move\n";
+// No run ever prints these two. That is the theorem.
+const YOU_WIN: [u8; 9] = *b"You win!\n";
+const A_DRAW: [u8; 12] = *b"It's a draw\n";
+
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    MachineWins,
+    HumanWins,
+    Draw,
+    YourMove,
+    BadMove,
+}
+
+#[derive(Clone, Copy)]
+pub enum Round {
+    Ends(Outcome),
+    Continues(u64, u64, u64),
+}
+
+#[total]
+fn line(step: u32, cells: u64) -> bool
+    requires { step < 9 }
+    ensures { result ≡ specs.line step cells }
+{
+    cells & (cells >> step) & (cells >> (2 * step)) & (cells >> (3 * step)) != 0
+}
+
+#[total]
+fn four_in_a_row(cells: u64) -> bool
+    ensures { result ≡ specs.four_in_a_row cells }
+{
+    line(1, cells) || line(7, cells) || line(6, cells) || line(8, cells)
+}
+
+#[total]
+fn with_cell(cells: u64, cell: u64) -> u64
+    requires { cell < 64 }
+    ensures { result ≡ specs.with_cell cells cell }
+{
+    cells | (1 << cell)
+}
+
+#[total]
+fn landing(taken: u64, column: u64) -> Option<u64>
+    ensures { result ≡ specs.landing taken column }
+    ensures small { (cell : ℕ) → result ≡ Some cell → (cell < 64) × (column < 7) }
+{
+    if column >= 7 {
+        return None;
+    }
+    let mut cell = 7 * column;
+    let mut left: u64 = 6;
+    while left > 0 {
+        if (taken >> cell) % 2 == 0 {
+            return Some(cell);
+        }
+        cell += 1;
+        left -= 1;
+    }
+    None
+}
+
+#[total]
+fn finishing(cells: u64, taken: u64) -> Option<u64>
+    ensures { result ≡ specs.finishing 7 0 cells taken }
+{
+    let mut column = 0;
+    let mut left: u64 = 7;
+    while left > 0 {
+        if let Some(cell) = landing(taken, column) {
+            if four_in_a_row(with_cell(cells, cell)) {
+                return Some(column);
+            }
+        }
+        column += 1;
+        left -= 1;
+    }
+    None
+}
+
+// Can the machine win by threats, each of which you have to stop?
+#[total]
+fn forced(depth: u64, machine: u64, human: u64) -> Option<u64>
+    ensures { result ≡ specs.forced depth machine human }
+{
+    if let Some(column) = finishing(machine, machine | human) {
+        return Some(column);
+    }
+    if depth == 0 {
+        return None;
+    }
+    pressing(depth - 1, machine, human)
+}
+
+#[total]
+fn pressing(depth: u64, machine: u64, human: u64) -> Option<u64>
+    ensures { result ≡ specs.pressing (specs.can_force depth) 7 0 machine human }
+{
+    let mut column = 0;
+    let mut left: u64 = 7;
+    while left > 0 {
+        if presses(depth, machine, human, column) {
+            return Some(column);
+        }
+        column += 1;
+        left -= 1;
+    }
+    None
+}
+
+#[total]
+fn presses(depth: u64, machine: u64, human: u64, column: u64) -> bool
+    ensures { result ≡ specs.presses (specs.can_force depth) machine human column }
+{
+    let Some(cell) = landing(machine | human, column) else {
+        return false;
+    };
+    let after = with_cell(machine, cell);
+    match finishing(after, after | human) {
+        None => false,
+        Some(_) => beats_all(depth, after, human),
+    }
+}
+
+#[total]
+fn beats_all(depth: u64, machine: u64, human: u64) -> bool
+    ensures { result ≡ specs.beats_all (specs.can_force depth) 7 0 machine human }
+{
+    let mut column = 0;
+    let mut left: u64 = 7;
+    while left > 0 {
+        if !beats(depth, machine, human, column) {
+            return false;
+        }
+        column += 1;
+        left -= 1;
+    }
+    true
+}
+
+#[total]
+fn beats(depth: u64, machine: u64, human: u64, column: u64) -> bool
+    ensures { result ≡ specs.beats (specs.can_force depth) machine human column }
+{
+    let Some(cell) = landing(machine | human, column) else {
+        return true;
+    };
+    let after = with_cell(human, cell);
+    if four_in_a_row(after) {
+        return false;
+    }
+    match forced(depth, machine, after) {
+        None => false,
+        Some(_) => true,
+    }
+}
+
+#[total]
+fn piece(taken: u64, column: u64) -> u64
+    ensures { result ≡ specs.piece (specs.landing taken column) }
+{
+    match landing(taken, column) {
+        None => 0,
+        Some(cell) => 1 << cell,
+    }
+}
+
+#[total]
+fn is_none(piece: u64) -> u64
+    ensures { result ≡ specs.is_none piece }
+{
+    if piece == 0 { 1 } else { 0 }
+}
+
+#[total]
+fn holds(yours: u64, base: u64, ups: u64, left: u64, right: u64, machine: u64, human: u64) -> bool
+    ensures { result ≡ specs.holds yours base ups left right machine human }
+{
+    let taken = machine | human;
+    let a = piece(taken, left);
+    let b = piece(taken, right);
+    let all = taken | (a | b);
+    let rest = yours ^ (yours & all);
+    all & base == base
+        && all & yours == all / 2 & yours
+        && !four_in_a_row((human | a) | rest)
+        && !four_in_a_row((human | b) | rest)
+        && four_in_a_row(machine | (ups ^ (ups & taken)))
+        && is_none(a) == is_none(b)
+}
+
+// Each five numbers are a way to answer moves on top of them. See `specs.holds`.
+#[total]
+fn on_top(ways: &[u64], machine: u64, human: u64, column: u64) -> Option<u64>
+    ensures { result ≡ specs.on_top ways.now machine human column }
+{
+    let mut rest = ways;
+    while rest.len() >= 5 {
+        let (way, others) = rest.split_at(5);
+        let (left, right) = (way[3], way[4]);
+        if holds(way[0], way[1], way[2], left, right, machine, human) {
+            return Some(reply(left, right, column));
+        }
+        rest = others;
+    }
+    None
+}
+
+#[total]
+fn reply(left: u64, right: u64, column: u64) -> u64
+    ensures { result ≡ specs.reply left right column }
+{
+    if column == left {
+        right
+    } else if column == right {
+        left
+    } else {
+        column
+    }
+}
+
+#[total]
+fn flip(cells: u64) -> u64
+    ensures { result ≡ specs.flip cells }
+{
+    (cells % 128) << 42
+        | (((cells >> 7) % 128) << 35
+            | (((cells >> 14) % 128) << 28
+                | (((cells >> 21) % 128) << 21
+                    | (((cells >> 28) % 128) << 14
+                        | (((cells >> 35) % 128) << 7 | (cells >> 42) % 128)))))
+}
+
+/// A binary search, so the table has to be in order.
+#[total]
+fn look_up(table: &[u64], position: u64) -> u64
+    requires { specs.in_order 0 table.now ≡ true }
+    ensures { result ≡ specs.look_up table.now position }
+{
+    let mut rest = table;
+    while rest.len() > 0 {
+        let (before, after) = rest.split_at(rest.len() / 2);
+        let entry = after[0];
+        if entry / 8 == position {
+            return entry % 8;
+        }
+        rest = if position < entry / 8 { before } else { after.split_at(1).1 };
+    }
+    7
+}
+
+#[total]
+fn look_up_any(position: u64) -> u64
+    ensures { result ≡ specs.look_up_any specs.tables position }
+{
+    let mut index = 0;
+    while index < TABLES {
+        let column = look_up(table(index), position);
+        if column < 7 {
+            return column;
+        }
+        index += 1;
+    }
+    7
+}
+
+#[total]
+fn table_move(machine: u64, human: u64) -> u64
+    ensures { result ≡ specs.table_move specs.tables machine human }
+{
+    let here = machine.wrapping_add(machine | human);
+    let (m, h) = (flip(machine), flip(human));
+    let there = m.wrapping_add(m | h);
+    if here <= there {
+        look_up_any(here)
+    } else {
+        let column = look_up_any(there);
+        if column < 7 { 6 - column } else { 7 }
+    }
+}
+
+#[total]
+fn strategy(machine: u64, before: u64, after: u64, column: u64) -> u64
+    ensures { result ≡ specs.strategy machine before after column }
+{
+    if let Some(column) = finishing(machine, machine | after) {
+        return column;
+    }
+    if let Some(column) = on_top(&WAYS, machine, before, column) {
+        return column;
+    }
+    if let Some(column) = forced(3, machine, after) {
+        return column;
+    }
+    table_move(machine, after)
+}
+
+#[total]
+fn standing(machine: u64) -> Option<Outcome>
+    ensures { result ≡ specs.standing machine }
+{
+    if four_in_a_row(machine) { Some(Outcome::MachineWins) } else { None }
+}
+
+#[total]
+fn column_of(digit: u8) -> u64
+    ensures { result ≡ specs.column_of digit }
+{
+    if digit >= 49 { (digit - 49) as u64 } else { 7 }
+}
+
+#[total]
+fn round(machine: u64, human: u64, digit: u8) -> Round
+    ensures { result ≡ specs.round specs.strategy machine human digit }
+    ensures small { (m h column : ℕ) → result ≡ types.Continues m h column → column < 7 }
+{
+    let played = column_of(digit);
+    let Some(cell) = landing(machine | human, played) else {
+        return Round::Ends(Outcome::BadMove);
+    };
+    let after = with_cell(human, cell);
+    if four_in_a_row(after) {
+        return Round::Ends(Outcome::HumanWins);
+    }
+    if machine | after == FULL {
+        return Round::Ends(Outcome::Draw);
+    }
+    let column = strategy(machine, human, after, played);
+    let Some(answer) = landing(machine | after, column) else {
+        return Round::Ends(Outcome::HumanWins);
+    };
+    Round::Continues(with_cell(machine, answer), after, column)
+}
+
+#[total]
+fn words(outcome: Outcome) -> &'static [u8]
+    ensures { result.now ≡ specs.words outcome }
+{
+    match outcome {
+        Outcome::MachineWins => &I_WIN,
+        Outcome::HumanWins => &YOU_WIN,
+        Outcome::Draw => &A_DRAW,
+        Outcome::YourMove => &YOUR_MOVE,
+        Outcome::BadMove => &NOT_A_MOVE,
+    }
+}
+
+/// Plays the moves, and adds the machine's answers to the text.
+#[total]
+fn play(moves: &[u8], text: &mut Vec<u8>) -> Outcome
+    ensures { result ≡ specs.outcome specs.strategy specs.opening 0 moves.now }
+    ensures added { text.new ≡ text.old ++ specs.answers specs.strategy specs.opening 0 moves.now }
+{
+    let mut machine = OPENING;
+    let mut human = 0;
+    for &digit in moves {
+        if let Some(over) = standing(machine) {
+            return over;
+        }
+        match round(machine, human, digit) {
+            Round::Ends(over) => return over,
+            Round::Continues(m, h, column) => {
+                machine = m;
+                human = h;
+                text.push(49 + column as u8);
+            }
+        }
+    }
+    match standing(machine) {
+        Some(over) => over,
+        None => Outcome::YourMove,
+    }
+}
+
+#[total]
+fn answer(moves: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.text moves.now }
+{
+    let mut text = Vec::new();
+    text.push(b'4');
+    let outcome = play(moves, &mut text);
+    text.push(b'\n');
+    text.extend_from_slice(words(outcome));
+    text
+}
+
+// `print` is from Rattle's `echo` example, copyright 2026 Anthropic PBC.
+
+/// A write may take only some of the bytes.
+fn print(text: &[u8]) -> u8
+    requires io { [] ≡ io.old }
+    always io { specs.Own (specs.Printing text.now) io.log }
+    ensures io { specs.Exits text.now result io.new }
+{
+    let mut bytes = text;
+    while bytes.len() > 0 {
+        match io::write(OUTPUT, bytes) {
+            Ok(written) => bytes = bytes.split_at(written).1,
+            Err(_) => return 1,
+        }
+    }
+    0
+}
+
+/// You can't win, and this program plays that game.
+#[never_panics]
+fn main() -> u8
+    ensures unbeatable { specs.Unbeatable }
+    always io { specs.Own (specs.Printing (specs.text (specs.moves_in this-call.inputs.arguments))) io.log }
+    ensures io {
+        specs.Exits (specs.text (specs.moves_in this-call.inputs.arguments)) result (specs.all_calls io.log)
+    }
+{
+    let mut arguments = env::args();
+    let _path = arguments.next_bytes();
+    let moves: &[u8] = match arguments.next_bytes() {
+        Some(moves) => moves,
+        None => &[],
+    };
+    let text = answer(moves);
+    print(text.as_slice())
+}

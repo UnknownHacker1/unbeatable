@@ -1,0 +1,326 @@
+-- The rules of the game, the machine's strategy, and what is claimed.
+-- To know what is proved, read this file up to THE STRATEGY and from WHAT IS
+-- PROVED, and in src/main.rt the five messages and `main`'s contract.
+
+mod specs where
+pub mod Tables
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.types use
+    A_DRAW, BadMove, Continues, Draw, Ends, HumanWins, I_WIN, MachineWins, NOT_A_MOVE, Outcome, Round,
+    YOUR_MOVE, YOU_WIN, YourMove, ways-WAYS
+pub from Tables use tables
+from Rattle.std.specs.System.Io use Exchange, Writes, count_of
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false, leb, length, ltb, not, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleIntegers.Integer use negsuc
+
+-- THE BOARD
+--
+-- Seven columns of six cells. The cell in row r of column c has the number
+-- 7 * c + r, counting both from 0 at the bottom left:
+--
+--      5 12 19 26 33 40 47
+--      4 11 18 25 32 39 46
+--      3 10 17 24 31 38 45
+--      2  9 16 23 30 37 44
+--      1  8 15 22 29 36 43
+--      0  7 14 21 28 35 42
+--
+-- A set of cells is a number: cell n is in it if bit n is set. The numbers 6,
+-- 13, 20, .. are no cells, so a line can't run off one column into the next.
+
+abbrev pub with_cell : (cells cell : ℕ) → ℕ
+with_cell cells cell = bit_or cells (2 ^ cell)
+
+-- Is there a cell with the next three at this distance also in the set?
+abbrev pub line : (step cells : ℕ) → Bool
+line step cells =
+    not (eqb (bit_and (bit_and (bit_and cells (cells / 2 ^ step)) (cells / 2 ^ (2 * step)))
+                (cells / 2 ^ (3 * step))) 0)
+
+-- Up, across, and the two diagonals.
+abbrev pub four_in_a_row : ℕ → Bool
+four_in_a_row cells = line 1 cells || (line 7 cells || (line 6 cells || line 8 cells))
+
+-- A piece falls to the lowest empty cell of its column, if there is one.
+abbrev pub lowest_empty : (cells_left cell taken : ℕ) → Option ℕ
+lowest_empty zero _ _ = None
+lowest_empty (suc left) cell taken =
+    cond (eqb (taken / 2 ^ cell % 2) 0) (Some cell) (lowest_empty left (suc cell) taken)
+
+abbrev pub landing : (taken column : ℕ) → Option ℕ
+landing taken column = cond (ltb column 7) (lowest_empty 6 (7 * column) taken) None
+
+-- All 42 cells.
+abbrev pub is_full : ℕ → Bool
+is_full taken = eqb taken 279258638311359
+
+-- THE GAME
+--
+-- The machine has the first move and opens in the middle. Your moves are the
+-- digits 1 to 7. Whoever has four in a row first wins. If all 42 cells are
+-- taken before that, it's a draw. You would always be the one to fill the last
+-- cell. If the machine ever picks a column that is full or doesn't exist, it loses.
+
+abbrev pub column_of : (digit : ℕ) → ℕ
+column_of digit = cond (leb 49 digit) (digit - 49) 7
+
+-- Is the game over once the machine has moved?
+abbrev pub standing : (machine : ℕ) → Option Outcome
+standing machine = cond (four_in_a_row machine) (Some MachineWins) None
+
+-- You play a column, and the machine answers.
+abbrev pub answered : (column machine human : ℕ) → Option ℕ → Round
+answered _ _ _ None = Ends HumanWins
+answered column machine human (Some cell) = Continues (with_cell machine cell) human column
+
+-- A strategy sees the machine's cells, yours before and after your move, and your
+-- column. It gives the machine's column.
+abbrev pub Strategy : Type 0
+Strategy = (machine before after column : ℕ) → ℕ
+
+abbrev pub played : (strategy : Strategy) (machine human column : ℕ) → Option ℕ → Round
+played _ _ _ _ None = Ends BadMove
+played strategy machine human column (Some cell) =
+    let after = with_cell human cell in
+    cond (four_in_a_row after) (Ends HumanWins)
+      (cond (is_full (bit_or machine after)) (Ends Draw)
+        (answered (strategy machine human after column) machine after
+          (landing (bit_or machine after) (strategy machine human after column))))
+
+abbrev pub round : (strategy : Strategy) (machine human digit : ℕ) → Round
+round strategy machine human digit =
+    played strategy machine human (column_of digit) (landing (bit_or machine human) (column_of digit))
+
+-- How the game stands after your moves, and the machine's answers to them.
+abbrev pub outcome : (strategy : Strategy) (machine human : ℕ) (moves : List ℕ) → Outcome
+outcome strategy machine human [] =
+    elim (standing machine) [ Some over ↦ over | None ↦ YourMove ]
+outcome strategy machine human (digit ∷ moves) =
+    elim (standing machine) [
+      Some over ↦ over
+      | None ↦ elim (round strategy machine human digit) [
+        Ends over ↦ over
+        | Continues machine' human' _ ↦ outcome strategy machine' human' moves
+      ]
+    ]
+
+abbrev pub answers : (strategy : Strategy) (machine human : ℕ) (moves : List ℕ) → List ℕ
+answers strategy machine human [] = []
+answers strategy machine human (digit ∷ moves) =
+    elim (standing machine) [
+      Some _ ↦ []
+      | None ↦ elim (round strategy machine human digit) [
+        Ends _ ↦ []
+        | Continues machine' human' column ↦
+          (49 + column) ∷ answers strategy machine' human' moves
+      ]
+    ]
+
+-- THE STRATEGY
+--
+-- You needn't read this part: `Unbeatable` below says that it works.
+
+-- The first column where one more cell makes four in a row.
+abbrev pub finishing : (columns_left column cells taken : ℕ) → Option ℕ
+finishing zero _ _ _ = None
+finishing (suc left) column cells taken =
+    cond
+      (elim (landing taken column) [ None ↦ false | Some cell ↦ four_in_a_row (with_cell cells cell) ])
+      (Some column) (finishing left (suc column) cells taken)
+
+abbrev pub is_some : Option ℕ → Bool
+is_some None = false
+is_some (Some _) = true
+
+-- Winning by threats. `good` tells if the machine wins once you have replied.
+abbrev pub beats : (good : ℕ → ℕ → Bool) (machine human column : ℕ) → Bool
+beats good machine human column =
+    elim (landing (bit_or machine human) column) [
+      None ↦ true
+      | Some cell ↦ cond (four_in_a_row (with_cell human cell)) false (good machine (with_cell human cell))
+    ]
+
+abbrev pub beats_all : (good : ℕ → ℕ → Bool) (columns_left column machine human : ℕ) → Bool
+beats_all _ zero _ _ _ = true
+beats_all good (suc left) column machine human =
+    cond (beats good machine human column) (beats_all good left (suc column) machine human) false
+
+abbrev pub presses : (good : ℕ → ℕ → Bool) (machine human column : ℕ) → Bool
+presses good machine human column =
+    elim (landing (bit_or machine human) column) [
+      None ↦ false
+      | Some cell ↦
+        let after = with_cell machine cell in
+        cond (is_some (finishing 7 0 after (bit_or after human))) (beats_all good 7 0 after human) false
+    ]
+
+abbrev pub pressing : (good : ℕ → ℕ → Bool) (columns_left column machine human : ℕ) → Option ℕ
+pressing _ zero _ _ _ = None
+pressing good (suc left) column machine human =
+    cond (presses good machine human column) (Some column) (pressing good left (suc column) machine human)
+
+abbrev pub or_else : Option ℕ → Option ℕ → Option ℕ
+or_else None other = other
+or_else (Some column) _ = Some column
+
+abbrev pub forced : (depth machine human : ℕ) → Option ℕ
+forced zero machine human = finishing 7 0 machine (bit_or machine human)
+forced (suc depth) machine human =
+    or_else (finishing 7 0 machine (bit_or machine human))
+      (pressing (λ m h. is_some (forced depth m h)) 7 0 machine human)
+
+abbrev pub can_force : (depth machine human : ℕ) → Bool
+can_force depth machine human = is_some (forced depth machine human)
+
+abbrev pub without : (cells taken : ℕ) → ℕ
+without cells taken = bit_xor cells (bit_and cells taken)
+
+-- Answering on top. `yours` are the cells that you get, `base` has to be taken,
+-- and the machine wins in `ups`. The first piece in one of the columns `left`
+-- and `right` is answered in the other.
+abbrev pub piece : Option ℕ → ℕ
+piece None = 0
+piece (Some cell) = 2 ^ cell
+
+abbrev pub is_none : ℕ → ℕ
+is_none it = cond (eqb it 0) 1 0
+
+abbrev pub holds : (yours base ups left right machine human : ℕ) → Bool
+holds yours base ups left right machine human =
+    let taken = bit_or machine human in
+    let a = piece (landing taken left) in
+    let b = piece (landing taken right) in
+    let all = bit_or taken (bit_or a b) in
+    eqb (bit_and all base) base
+    && (eqb (bit_and all yours) (bit_and (all / 2) yours)
+      && (not (four_in_a_row (bit_or (bit_or human a) (without yours all)))
+        && (not (four_in_a_row (bit_or (bit_or human b) (without yours all)))
+          && (four_in_a_row (bit_or machine (without ups taken))
+            && eqb (is_none a) (is_none b)))))
+
+abbrev pub reply : (left right column : ℕ) → ℕ
+reply left right column = cond (eqb column left) right (cond (eqb column right) left column)
+
+abbrev pub on_top : (ways : List ℕ) (machine human column : ℕ) → Option ℕ
+on_top (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) machine human column =
+    cond (holds yours base ups left right machine human) (Some (reply left right column))
+      (on_top ways machine human column)
+on_top _ _ _ _ = None
+
+-- The table is in a few pieces. Each entry is 8 * position + column.
+abbrev pub look_up : (table : List ℕ) (position : ℕ) → ℕ
+look_up [] _ = 7
+look_up (entry ∷ table) position =
+    cond (eqb (entry / 8) position) (entry % 8) (look_up table position)
+
+abbrev pub in_order : (low : ℕ) (table : List ℕ) → Bool
+in_order _ [] = true
+in_order low (entry ∷ table) = cond (leb low (entry / 8)) (in_order (suc (entry / 8)) table) false
+
+abbrev pub nth_table : (tables : List (List ℕ)) (index : ℕ) → List ℕ
+nth_table [] _ = []
+nth_table (table ∷ _) zero = table
+nth_table (_ ∷ tables) (suc index) = nth_table tables index
+
+abbrev pub look_up_any : (tables : List (List ℕ)) (position : ℕ) → ℕ
+look_up_any [] _ = 7
+look_up_any (table ∷ tables) position =
+    cond (ltb (look_up table position) 7) (look_up table position) (look_up_any tables position)
+
+abbrev pub all_in_order : List (List ℕ) → Bool
+all_in_order [] = true
+all_in_order (table ∷ tables) = cond (in_order 0 table) (all_in_order tables) false
+
+abbrev pub position_of : (machine human : ℕ) → ℕ
+position_of machine human = (machine + bit_or machine human) % 2 ^ 64
+
+-- The board in a mirror. The table has only one of the two.
+abbrev pub flip : ℕ → ℕ
+flip cells =
+    bit_or (cells % 128 * 2 ^ 42)
+      (bit_or (cells / 2 ^ 7 % 128 * 2 ^ 35)
+        (bit_or (cells / 2 ^ 14 % 128 * 2 ^ 28)
+          (bit_or (cells / 2 ^ 21 % 128 * 2 ^ 21)
+            (bit_or (cells / 2 ^ 28 % 128 * 2 ^ 14)
+              (bit_or (cells / 2 ^ 35 % 128 * 2 ^ 7) (cells / 2 ^ 42 % 128))))))
+
+abbrev pub flip_column : ℕ → ℕ
+flip_column column = cond (ltb column 7) (6 - column) 7
+
+abbrev pub table_move : (tables : List (List ℕ)) (machine human : ℕ) → ℕ
+table_move tables machine human =
+    let here = position_of machine human in
+    let there = position_of (flip machine) (flip human) in
+    cond (leb here there) (look_up_any tables here) (flip_column (look_up_any tables there))
+
+-- Win if you can. If not, answer on top if that is enough from here on. If not,
+-- win by threats if that takes at most three. If not, use the table.
+abbrev pub else_use : Option ℕ → ℕ → ℕ
+else_use None other = other
+else_use (Some column) _ = column
+
+abbrev pub choice : (ways : List ℕ) (table : ℕ → ℕ → ℕ) → Strategy
+choice ways table machine before after column =
+    else_use (finishing 7 0 machine (bit_or machine after))
+      (else_use (on_top ways machine before column)
+        (else_use (forced 3 machine after) (table machine after)))
+
+abbrev pub strategy : Strategy
+strategy = choice ways-WAYS (table_move tables)
+
+-- WHAT IS PROVED
+
+-- The machine's first piece, at the bottom of the middle column.
+abbrev pub opening : ℕ
+opening = 2 ^ 21
+
+-- Whatever you play, you don't win and you don't draw. By your 21st move the
+-- game is over, so if your moves were legal, the machine has won.
+abbrev pub Unbeatable : Type 0
+Unbeatable =
+    (moves : List ℕ)
+    → (outcome strategy opening 0 moves ≢ HumanWins)
+    × (outcome strategy opening 0 moves ≢ Draw)
+    × (20 < length moves → outcome strategy opening 0 moves ≢ YourMove)
+
+-- What the program prints: its moves, and how the game stands.
+abbrev pub words : Outcome → List ℕ
+words MachineWins = I_WIN
+words HumanWins = YOU_WIN
+words Draw = A_DRAW
+words YourMove = YOUR_MOVE
+words BadMove = NOT_A_MOVE
+
+abbrev pub text : (moves : List ℕ) → List ℕ
+text moves =
+    (52 ∷ answers strategy opening 0 moves) ++ (10 ∷ words (outcome strategy opening 0 moves))
+
+-- Your moves are the program's first argument, after its own path.
+abbrev pub first_of : List (List ℕ) → List ℕ
+first_of [] = []
+first_of (first ∷ _) = first
+
+abbrev pub moves_in : (arguments : List (List ℕ)) → List ℕ
+moves_in arguments = first_of (drop 1 arguments)
+
+-- The rest of this file is from Rattle's `echo` example. These system calls and
+-- no others were made, and they wrote the text except for the bytes in `waiting`.
+pub data Behind (text : List ℕ) : (calls : List Exchange) (waiting : List ℕ) → Type 0 where
+  at_first : Behind text [] text
+  wrote : (before after : List Exchange) (waiting : List ℕ)
+      → Behind text before waiting
+      → (it : Writes 1 waiting before after) → Behind text after (drop (count_of it.call) waiting)
+
+abbrev pub Printing : (text : List ℕ) → List Exchange → Type 0
+Printing text calls = (waiting : List ℕ) × Behind text calls waiting
+
+abbrev pub HasFailed : List Exchange → Type 0
+HasFailed calls =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+    × (error : ℕ) × (last.result ≡ negsuc error)
+
+abbrev pub Exits : (text : List ℕ) (status : ℕ) → List Exchange → Type 0
+Exits text status calls = ((status ≡ 0) × Behind text calls []) ⊎ ((status ≡ 1) × HasFailed calls)

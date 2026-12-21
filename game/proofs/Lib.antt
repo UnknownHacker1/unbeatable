@@ -1,0 +1,375 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Tree
+pub mod Search
+pub mod Pieces
+pub mod OnTop
+pub mod Ways
+pub mod Threats
+pub mod Count
+pub mod Game
+pub mod Table
+pub mod Check
+pub mod Strategy
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.unbeatable.crate.needs use
+    
+    answer-returns-goal, beats_all-returns-then-not-beats-goal, finishing-returns-then-four_in_a_row-goal,
+    forced-returns-goal, forced-returns-in-Some-goal, look_up-needs, look_up_any-needs, main-needs, pressing-returns-then-presses-goal, print-needs,
+    round-returns-else-landing-2-goal, round-returns-goal
+use Rattle.unbeatable.specs as specs
+use Rattle.unbeatable.types as types
+from Rattle.unbeatable.crate.proofs.Strategy use in_order, unbeatable
+from Rattle.unbeatable.specs use Behind, at_first, wrote
+from Rattle.unbeatable.crate.proofs.Search use
+    drop_length,  is_nth, none_left, none_there, nth_in_order, one_less, same_round, splits, take_length
+pub from Rattle.unbeatable.crate.proofs.Pieces use table-table-returns
+from Rattle.unbeatable.crate.proofs.Pieces use pieces
+use Rattle.std.contracts as std_contracts
+from Rattle.std.specs.System.Env use Takes, bytes_of
+from Rattle.std.specs.System.Io use count_of, decode
+from Rattle.std.specs.Lemmas.Claims use only_own
+from RattleDescriptions.Io.Sessions use OwnStep
+from RattleGenerated.Prelude use bit_or, ◌/◌, ◌-◌, ◌≢◌, Bool, Err, None, Ok, Option, Result, Some, cond, false, true, ◌<◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop, get_elem?, length
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, with_powers, append-nil, append_assoc)
+
+finishes_here :
+    (left column cells taken cell : ℕ) → 0 < left → specs.landing taken column ≡ Some cell
+    → specs.four_in_a_row (specs.with_cell cells cell) ≡ true
+    → specs.finishing left column cells taken ≡ Some column
+finishes_here zero _ _ _ _ some_left _ _ = absurd (omega only some_left)
+finishes_here (suc left) column cells taken cell _ lands four =
+    let later = specs.finishing left (suc column) cells taken in
+    ap
+      (λ found. cond
+          (elim found [ None ↦ false | Some it ↦ specs.four_in_a_row (specs.with_cell cells it) ])
+          (Some column) later)
+      lands
+    ∙ ap (λ yes. cond yes (Some column) later) four
+
+pub finishing-returns-then-four_in_a_row {𝓁} : finishing-returns-then-four_in_a_row-goal {𝓁}
+finishing-returns-then-four_in_a_row known =
+    let now = known.loop-left in
+    let is_four : specs.four_in_a_row (specs.with_cell known.args.cells known.in-Some.field-0) ≡ true =
+      ap specs.four_in_a_row (sym known.with_cell.ensures.value)
+      ∙ sym known.four_in_a_row.ensures.value ∙ known.if-four_in_a_row.is in
+    sym (finishes_here now.left now.column known.args.cells known.args.taken known.in-Some.field-0
+        known.loop-left-test.is (sym known.landing.ensures.value ∙ known.in-Some.is) is_four)
+    ∙ now.invariant.1
+
+-- Winning by threats.
+pub forced-returns-in-Some {𝓁} : forced-returns-in-Some-goal {𝓁}
+forced-returns-in-Some known =
+    go known.args.depth (sym known.finishing.ensures.value ∙ known.in-Some.is)
+  where
+    go : (depth : ℕ) {machine human column : ℕ} → specs.finishing 7 0 machine (bit_or machine human) ≡ Some column
+        → Some column ≡ specs.forced depth machine human
+    go zero is = sym is
+    go (suc depth) {machine} {human} is =
+        sym (ap (λ it. specs.or_else it (specs.pressing (λ m h. specs.is_some (specs.forced depth m h)) 7 0 machine human)) is)
+
+pub forced-returns {𝓁} : forced-returns-goal {𝓁}
+forced-returns known =
+    known.pressing.ensures.value
+    ∙ go known.args.depth known.if-depth-eq0.is (sym known.finishing.ensures.value ∙ known.in-None.is)
+  where
+    go : (depth : ℕ) {machine human : ℕ} → (depth ≢ 0)
+        → specs.finishing 7 0 machine (bit_or machine human) ≡ None
+        → specs.pressing (specs.can_force (depth - 1)) 7 0 machine human ≡ specs.forced depth machine human
+    go zero some _ = absurd (some refl)
+    go (suc depth) {machine} {human} _ is =
+        let less : suc depth - 1 ≡ depth = omega in
+        ap (λ d. specs.pressing (specs.can_force d) 7 0 machine human) less
+        ∙ sym (ap (λ it. specs.or_else it (specs.pressing (λ m h. specs.is_some (specs.forced depth m h)) 7 0 machine human)) is)
+
+pub pressing-returns-then-presses {𝓁} : pressing-returns-then-presses-goal {𝓁}
+pressing-returns-then-presses known =
+    let now = known.loop-left in
+    go now.left {good = specs.can_force known.args.depth} known.loop-left-test.is (sym known.presses.ensures.value ∙ known.if-presses.is) ∙ now.invariant.1
+  where
+    go : (left : ℕ) {column machine human : ℕ} {good : ℕ → ℕ → Bool} → 0 < left
+        → specs.presses good machine human column ≡ true
+        → Some column ≡ specs.pressing good left column machine human
+    go zero some _ = absurd (omega only some)
+    go (suc left) {column} {machine} {human} {good} _ is =
+        sym (ap (λ it. cond it (Some column) (specs.pressing good left (suc column) machine human)) is)
+
+pub beats_all-returns-then-not-beats {𝓁} : beats_all-returns-then-not-beats-goal {𝓁}
+beats_all-returns-then-not-beats known =
+    let now = known.loop-left in
+    go now.left {good = specs.can_force known.args.depth} known.loop-left-test.is (sym known.beats.ensures.value ∙ known.if-not-beats.is) ∙ now.invariant.1
+  where
+    go : (left : ℕ) {column machine human : ℕ} {good : ℕ → ℕ → Bool} → 0 < left
+        → specs.beats good machine human column ≡ false
+        → false ≡ specs.beats_all good left column machine human
+    go zero some _ = absurd (omega only some)
+    go (suc left) {column} {machine} {human} {good} _ is =
+        sym (ap (λ it. cond it (specs.beats_all good left (suc column) machine human) false) is)
+
+-- The binary search.
+pub look_up {𝓁} : look_up-needs {𝓁}
+look_up = record {
+  loop-rest-init = λ known. ((0, known.requires), refl);
+  split_at-before-requires = λ known. grind;
+  in_bounds-after = λ known.
+      let now = known.loop-rest.rest.now in
+      let some : 0 < length now = grind only (known.loop-rest-test.is, known.len.ensures.value) in
+      let half : known.len-2.result / 2 < length now = omega only (known.len-2.ensures.value, some) in
+      let left = drop_length (known.len-2.result / 2) now (omega only half) in
+      let same : length known.split_at-before.result.1.now ≡ length (drop (known.len-2.result / 2) now) = ap length known.split_at-before.ensures.rest in
+      omega only (half, left, same);
+  split_at-rest-requires = λ known. grind;
+  loop-rest-preserved = λ known.
+      let now = known.loop-rest in
+      let entry = known.element-after.value in
+      let at = subst (λ it. get_elem? it 0 ≡ Some entry) known.split_at-before.ensures.rest known.element-after.is in
+      let (_, before, after) =
+        splits (known.len-2.result / 2) now.invariant.0.0 now.rest.now entry known.args.position now.invariant.0.1 at in
+      elim known.if-position-entry.branch [
+        inl way ↦
+          let (ordered, found) = before way.if-position-entry.is in
+          let same = ap (λ it. it.now) way.value-is ∙ known.split_at-before.ensures.front in
+          subst (λ it. ((low : ℕ) × (specs.in_order low it ≡ true))
+              × (specs.look_up it known.args.position ≡ specs.look_up known.args.table.now known.args.position))
+            (sym same) ((now.invariant.0.0, ordered), found ∙ now.invariant.1)
+        | inr way ↦
+          let beyond : entry / 8 < known.args.position = omega only (way.if-position-entry.is, known.if-entry-position.is) in
+          let (ordered, found) = after beyond in
+          let same = ap (λ it. it.now) way.value-is ∙ way.split_at-rest.ensures.rest ∙ ap (drop 1) known.split_at-before.ensures.rest in
+          subst (λ it. ((low : ℕ) × (specs.in_order low it ≡ true))
+              × (specs.look_up it known.args.position ≡ specs.look_up known.args.table.now known.args.position))
+            (sym same) ((suc (entry / 8), ordered), found ∙ now.invariant.1)
+      ];
+  loop-rest-smaller = λ known.
+      let now = known.loop-rest.rest.now in
+      let half = known.len-2.result / 2 in
+      let some : 0 < length now = grind only (known.loop-rest-test.is, known.len.ensures.value) in
+      let less : half < length now = omega only (known.len-2.ensures.value, some) in
+      elim known.if-position-entry.branch [
+        inl way ↦
+          let same = ap (λ it. length it.now) way.value-is ∙ ap length known.split_at-before.ensures.front in
+          let is = take_length half now (omega only less) in
+          omega only (same, is, less)
+        | inr way ↦
+          let same = ap (λ it. length it.now) way.value-is ∙ ap length way.split_at-rest.ensures.rest
+              ∙ ap (λ it. length (drop 1 it)) known.split_at-before.ensures.rest in
+          let is = drop_length half now (omega only less) in
+          let later = drop_length 1 (drop half now) (omega only (is, less)) in
+          omega only (same, is, later, less)
+      ];
+  returns = λ known.
+      let none : length known.loop-rest.rest.now ≤ 0 = grind only (known.loop-rest-test.is, known.len.ensures.value) in
+      none_there known.loop-rest.rest.now known.args.position none ∙ known.loop-rest.invariant.1;
+  returns-then-entry-position = λ known.
+      let now = known.loop-rest in
+      let at = subst (λ it. get_elem? it 0 ≡ Some known.element-after.value) known.split_at-before.ensures.rest known.element-after.is in
+      (splits (known.len-2.result / 2) now.invariant.0.0 now.rest.now known.element-after.value known.args.position now.invariant.0.1 at).0
+          known.if-entry-position.is
+      ∙ now.invariant.1;
+}
+
+pub look_up_any {𝓁} : look_up_any-needs {𝓁}
+look_up_any = record {
+  loop-index-init = λ known. (omega, refl);
+  look_up-column-requires = λ known.
+      subst (λ it. specs.in_order 0 it ≡ true) (sym known.table.ensures.value)
+        (nth_in_order known.loop-index.index specs.tables in_order);
+  returns-then-column-lt7 = λ known.
+      is_nth known.loop-index.index known.args.position known.look_up-column.result specs.tables
+        (subst (λ it. known.loop-index.index < it) (sym pieces) known.loop-index-test.is)
+        (known.look_up-column.ensures.value
+          ∙ ap (λ it. specs.look_up it known.args.position) known.table.ensures.value)
+        known.if-column-lt7.is
+      ∙ known.loop-index.invariant.1;
+  overflow_add-index = λ known. omega;
+  loop-index-preserved = λ known.
+      let next : known.index.result ≡ suc known.loop-index.index = omega only known.index.is in
+      let none : 7 ≤ specs.look_up (specs.nth_table specs.tables known.loop-index.index) known.args.position =
+        subst (λ it. 7 ≤ it)
+          (known.look_up-column.ensures.value
+            ∙ ap (λ it. specs.look_up it known.args.position) known.table.ensures.value)
+          known.if-column-lt7.is in
+      (subst (λ it. it ≤ length specs.tables) (sym next) (subst (λ it. known.loop-index.index < it) (sym pieces) known.loop-index-test.is),
+        ap (λ it. specs.look_up_any (drop it specs.tables) known.args.position) next
+        ∙ one_less known.loop-index.index known.args.position specs.tables none
+        ∙ known.loop-index.invariant.1);
+  loop-index-smaller = λ known.
+      let some : known.loop-index.index < length specs.tables = subst (λ it. known.loop-index.index < it) (sym pieces) known.loop-index-test.is in
+      omega only (known.index.is, some);
+  returns = λ known.
+      none_left known.loop-index.index known.args.position specs.tables
+        (subst (λ it. it ≤ known.loop-index.index) (sym pieces) known.loop-index-test.is)
+      ∙ known.loop-index.invariant.1;
+}
+
+pub round-returns-else-landing-2 {𝓁} : round-returns-else-landing-2-goal {𝓁}
+round-returns-else-landing-2 known =
+    let column = known.column_of-played.ensures.value in
+    let after = known.with_cell-after.result in
+    sym (same_round known.args.machine known.args.human known.args.digit known.in-Some.field-0 known.strategy-column.result
+        after
+        (sym (ap (specs.landing (bit_or known.args.machine known.args.human)) column) ∙ sym known.landing-cell.ensures.value ∙ known.in-Some.is)
+        known.with_cell-after.ensures.value
+        (sym known.four_in_a_row.ensures.value ∙ known.if-four_in_a_row.is)
+        (grind only known.if-machine-eq279258638311359.is)
+        (known.strategy-column.ensures.value ∙ ap (specs.strategy known.args.machine known.args.human after) column)
+      ∙ ap (specs.answered known.strategy-column.result known.args.machine after) (sym known.landing-answer.ensures.value ∙ known.in-None-landing.is))
+
+pub round-returns {𝓁} : round-returns-goal {𝓁}
+round-returns known =
+    let column = known.column_of-played.ensures.value in
+    let after = known.with_cell-after.result in
+    sym (same_round known.args.machine known.args.human known.args.digit known.in-Some.field-0 known.strategy-column.result
+        after
+        (sym (ap (specs.landing (bit_or known.args.machine known.args.human)) column) ∙ sym known.landing-cell.ensures.value ∙ known.in-Some.is)
+        known.with_cell-after.ensures.value
+        (sym known.four_in_a_row.ensures.value ∙ known.if-four_in_a_row.is)
+        (grind only known.if-machine-eq279258638311359.is)
+        (known.strategy-column.ensures.value ∙ ap (specs.strategy known.args.machine known.args.human after) column)
+      ∙ ap (specs.answered known.strategy-column.result known.args.machine after) (sym known.landing-answer.ensures.value ∙ known.in-Some-landing.is)
+      ∙ ap (λ it. types.Continues it after known.strategy-column.result) (sym known.with_cell.ensures.value))
+
+pub answer-returns {𝓁} : answer-returns-goal {𝓁}
+answer-returns known =
+    let played = known.borrow-play.new in
+    let is_text : played ≡ 52 ∷ specs.answers specs.strategy specs.opening 0 known.args.moves.now =
+      grind_qf only (known.new-text.ensures.value, known.push.ensures.value, known.play-outcome.ensures.added) in
+    let is_words : known.words.result.now
+        ≡ specs.words (specs.outcome specs.strategy specs.opening 0 known.args.moves.now) =
+      known.words.ensures.value ∙ ap specs.words known.play-outcome.ensures.value in
+    let copied = equal_clones _ _ known.extend_from_slice.ensures.value.1 in
+    let grown : known.borrow-extend_from_slice.new
+        ≡ (played ++ [ 10 ]) ++ known.words.result.now =
+      grind_qf only (copied, known.extend_from_slice.ensures.value, known.push-2.ensures.value) in
+    grown ∙ append_assoc played [ 10 ] known.words.result.now
+    ∙ ap (λ all. all ++ (10 ∷ known.words.result.now)) is_text
+    ∙ ap (λ last. (52 ∷ specs.answers specs.strategy specs.opening 0 known.args.moves.now) ++ (10 ∷ last)) is_words
+
+-- From here to `print`, this is from Rattle's `echo` example,
+-- copyright 2026 Anthropic PBC.
+is_empty : (bytes : List ℕ) → length bytes ≤ 0 → bytes ≡ []
+is_empty [] _ = refl
+is_empty (_ ∷ _) none = absurd (omega only none)
+
+abbrev Errno : Type 0
+Errno = std_contracts.io-Errno-Value
+
+abbrev as_result : ℤ → Result ℕ Errno
+as_result = decode Ok λ code. Err (record { field-0 = code })
+
+was_count : (answer : ℤ) (count : ℕ) → as_result answer ≡ Ok count → answer ≡ pos count
+was_count (pos own) count is = let same : own ≡ count = cc only is in ap pos same
+was_count (negsuc _) _ is = absurd (cc only is)
+
+was_error :
+    (answer : ℤ) (it : Errno) → as_result answer ≡ Err it → (code : ℕ) × (answer ≡ negsuc code)
+was_error (pos _) _ is = absurd (cc only is)
+was_error (negsuc code) _ _ = (code, refl)
+
+pub print {𝓁} : print-needs {𝓁}
+print = record {
+  loop-bytes-init = λ known.
+      subst (λ calls. Behind known.args.text.now calls known.args.text.now) known.requires.io
+        at_first;
+  write-requires = λ known. record { plain = tt; io = omega };
+  write-always = λ known. own_steps λ _ it. (_, wrote _ _ _ known.loop-bytes.invariant it);
+  split_at-bytes-requires = λ known. grind;
+  returns-in-Err = λ known.
+      let (it, is_result) = known.write.ensures.io in
+      let (code, failed) = was_error it.call.result _ (sym is_result ∙ known.in-Err.is) in
+      record {
+        plain = tt;
+        io = inr (refl, (known.loop-bytes.io, it.call, it.is_next, code, failed));
+      };
+  loop-bytes-preserved = λ known.
+      let (it, is_result) = known.write.ensures.io in
+      let counts = was_count it.call.result _ (sym is_result ∙ known.in-Ok.is) in
+      let waiting = known.loop-bytes.bytes.now in
+      subst (Behind known.args.text.now known.write.io)
+        (ap (λ answer. drop (count_of (record it.call { result = answer })) waiting) counts
+          ∙ sym known.split_at-bytes.ensures.rest)
+        (wrote _ _ waiting known.loop-bytes.invariant it);
+  returns = λ known.
+      let now = known.loop-bytes in
+      record {
+        plain = tt;
+        io = inl (refl,
+            subst (Behind known.args.text.now now.io) (is_empty now.bytes.now omega) now.invariant);
+      };
+}
+
+-- The moves that the program finds are the ones in its first argument.
+less_one :
+    (old new : List (List ℕ)) (taken : Option (List ℕ)) → Takes old taken new → drop 1 old ≡ new
+less_one _ _ (Some _) it = ap (drop 1) it
+less_one _ _ None it = ap (drop 1) it.0 ∙ sym it.1
+
+first_is :
+    (rest later : List (List ℕ)) (taken : Option (List ℕ)) (moves : List ℕ) → Takes rest taken later
+    → (taken ≡ Some moves) ⊎ ((taken ≡ None) × (moves ≡ []))
+    → moves ≡ specs.first_of rest
+first_is _ _ (Some it) moves takes (inl is) =
+    let same : it ≡ moves = cc only is in sym same ∙ sym (ap specs.first_of takes)
+first_is _ _ (Some _) _ _ (inr (is, _)) = absurd (cc only is)
+first_is _ _ None _ _ (inl is) = absurd (cc only is)
+first_is _ _ None _ takes (inr (_, empty)) = empty ∙ sym (ap specs.first_of takes.0)
+
+is_answer :
+    {given first : List (List ℕ)} {text bytes : List ℕ} (path taken : Option (List ℕ))
+    (rest later : List (List ℕ)) (moves : List ℕ)
+    → first ≡ given
+    → Takes first path rest
+    → Takes rest taken later
+    → (taken ≡ Some moves) ⊎ ((taken ≡ None) × (moves ≡ []))
+    → text ≡ specs.text moves
+    → bytes ≡ text
+    → bytes ≡ specs.text (specs.moves_in given)
+is_answer path taken rest later moves are_given took takes finds is_text is_slice =
+    is_slice ∙ is_text
+    ∙ ap specs.text
+      (first_is rest later taken moves takes finds
+        ∙ ap specs.first_of (sym (less_one _ _ path took) ∙ ap (drop 1) are_given))
+
+pub main {𝓁} : main-needs {𝓁}
+main = record {
+  print-requires = λ _. record { plain = tt; io = refl };
+  print-always = λ known step.
+      subst (λ text. OwnStep (specs.Printing text) step)
+        (is_answer (bytes_of known.next_bytes-_path.result) (bytes_of known.next_bytes.result)
+          known.borrow-next_bytes.new known.borrow-next_bytes-2.new known.match-next_bytes.value.now
+          known.args-arguments.ensures.value known.next_bytes-_path.ensures.value
+          known.next_bytes.ensures.value
+          (elim known.match-next_bytes.branch [
+            inl way ↦ inl (ap bytes_of way.in-Some.is ∙ ap (λ it. Some it.now) (sym way.value-is))
+            | inr way ↦ inr (ap bytes_of way.in-None.is, ap (λ it. it.now) way.value-is)
+          ])
+          known.answer-text.ensures.value
+          known.as_slice.ensures.value);
+  returns = λ known _ ends.
+      let is_text =
+        is_answer (bytes_of known.next_bytes-_path.result) (bytes_of known.next_bytes.result)
+          known.borrow-next_bytes.new known.borrow-next_bytes-2.new known.match-next_bytes.value.now
+          known.args-arguments.ensures.value known.next_bytes-_path.ensures.value
+          known.next_bytes.ensures.value
+          (elim known.match-next_bytes.branch [
+            inl way ↦ inl (ap bytes_of way.in-Some.is ∙ ap (λ it. Some it.now) (sym way.value-is))
+            | inr way ↦ inr (ap bytes_of way.in-None.is, ap (λ it. it.now) way.value-is)
+          ])
+          known.answer-text.ensures.value
+          known.as_slice.ensures.value in
+      rw (only_own ends) (record {
+        plain = record { unbeatable = unbeatable };
+        io =
+            subst (λ text. specs.Exits text known.print.result known.print.io) is_text
+              known.print.ensures.io;
+      });
+}

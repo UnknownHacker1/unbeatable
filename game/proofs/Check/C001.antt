@@ -1,0 +1,104 @@
+-- Written by solver/emit.cpp.
+from Rattle.unbeatable.crate.proofs.Table.All use t1
+from Rattle.unbeatable.crate.proofs.Table.T001 use
+    t2080, t2081, t2082, t2083, t2084, t2085, t2086, t2087, t2088, t2089, t2090, t2091,
+    t2092, t2093, t2094, t2095, t2096, t2097, t2098, t2099, t2100, t2101, t2102, t2103,
+    t2104, t2105, t2106, t2107, t2108, t2109, t2110, t2111
+from Rattle.unbeatable.crate.proofs.Tree use all_right
+from RattleGenerated.Prelude use refl, true, ◌≡◌
+
+pub r2080 : all_right t1 t2080 ≡ true
+r2080 = refl
+
+pub r2081 : all_right t1 t2081 ≡ true
+r2081 = refl
+
+pub r2082 : all_right t1 t2082 ≡ true
+r2082 = refl
+
+pub r2083 : all_right t1 t2083 ≡ true
+r2083 = refl
+
+pub r2084 : all_right t1 t2084 ≡ true
+r2084 = refl
+
+pub r2085 : all_right t1 t2085 ≡ true
+r2085 = refl
+
+pub r2086 : all_right t1 t2086 ≡ true
+r2086 = refl
+
+pub r2087 : all_right t1 t2087 ≡ true
+r2087 = refl
+
+pub r2088 : all_right t1 t2088 ≡ true
+r2088 = refl
+
+pub r2089 : all_right t1 t2089 ≡ true
+r2089 = refl
+
+pub r2090 : all_right t1 t2090 ≡ true
+r2090 = refl
+
+pub r2091 : all_right t1 t2091 ≡ true
+r2091 = refl
+
+pub r2092 : all_right t1 t2092 ≡ true
+r2092 = refl
+
+pub r2093 : all_right t1 t2093 ≡ true
+r2093 = refl
+
+pub r2094 : all_right t1 t2094 ≡ true
+r2094 = refl
+
+pub r2095 : all_right t1 t2095 ≡ true
+r2095 = refl
+
+pub r2096 : all_right t1 t2096 ≡ true
+r2096 = refl
+
+pub r2097 : all_right t1 t2097 ≡ true
+r2097 = refl
+
+pub r2098 : all_right t1 t2098 ≡ true
+r2098 = refl
+
+pub r2099 : all_right t1 t2099 ≡ true
+r2099 = refl
+
+pub r2100 : all_right t1 t2100 ≡ true
+r2100 = refl
+
+pub r2101 : all_right t1 t2101 ≡ true
+r2101 = refl
+
+pub r2102 : all_right t1 t2102 ≡ true
+r2102 = refl
+
+pub r2103 : all_right t1 t2103 ≡ true
+r2103 = refl
+
+pub r2104 : all_right t1 t2104 ≡ true
+r2104 = refl
+
+pub r2105 : all_right t1 t2105 ≡ true
+r2105 = refl
+
+pub r2106 : all_right t1 t2106 ≡ true
+r2106 = refl
+
+pub r2107 : all_right t1 t2107 ≡ true
+r2107 = refl
+
+pub r2108 : all_right t1 t2108 ≡ true
+r2108 = refl
+
+pub r2109 : all_right t1 t2109 ≡ true
+r2109 = refl
+
+pub r2110 : all_right t1 t2110 ≡ true
+r2110 = refl
+
+pub r2111 : all_right t1 t2111 ≡ true
+r2111 = refl

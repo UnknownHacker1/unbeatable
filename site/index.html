@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>You can't win this game</title>
+<meta name="description" content="Four in a row against a program that is proved to win every game. The real x86 program runs in your browser.">
+<meta property="og:title" content="You can't win this game">
+<meta property="og:description" content="Four in a row against a program that is proved to win every game. The real x86 program runs in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://unknownhacker1.github.io/unbeatable/">
+<meta property="og:image" content="https://unknownhacker1.github.io/unbeatable/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231b3bd6'/><circle cx='16' cy='16' r='9' fill='%23ffc61a'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<section class="game" id="game">
+  <div class="game-inner">
+    <div class="pitch">
+      <h1 id="title">You can't win this game.</h1>
+      <p id="lead">Line up four discs before the machine does. It wins whatever you play, and that's not a boast: a computer has checked a proof of it, about the exact file that this page runs.</p>
+      <p class="status" id="status" role="status" aria-live="polite">Loading the program.</p>
+      <div class="controls">
+        <button type="button" class="main-button" id="again">New game</button>
+        <button type="button" class="quiet-button" id="undo">Take back a move</button>
+      </div>
+      <p class="score" id="score"></p>
+    </div>
+    <div class="play">
+      <div class="board" id="board">
+        <svg viewBox="0 0 700 690" aria-hidden="true">
+          <defs>
+            <mask id="holes"><rect width="700" height="690" fill="#fff"/><g id="hole-cuts"></g></mask>
+          </defs>
+          <g id="ghost"></g>
+          <g id="discs"></g>
+          <rect class="slab" x="0" y="80" width="700" height="610" rx="34" mask="url(#holes)"/>
+          <g id="marks"></g>
+        </svg>
+        <div class="columns" id="columns"></div>
+      </div>
+      <pre class="shell" id="shell" aria-label="The command that was run, and what the program printed"></pre>
+      <p class="cost" id="cost"></p>
+    </div>
+  </div>
+</section>
+
+<section class="text">
+  <h2>The program can say you won</h2>
+  <p>“You win!” is in the file, and so is the code that prints it. The proof says that no game ever gets there. These are the bytes, read from the copy your browser downloaded:</p>
+  <pre class="bytes" id="bytes"></pre>
+  <p>Don't take the proof's word for it. This button changes one number in the program's table of moves. The proof no longer applies to that copy, and you can beat it.</p>
+  <button type="button" class="main-button break-button" id="break">Break the program</button>
+  <h3>Try harder</h3>
+  <p>You don't have to play fair. The program takes your moves as one argument, so give it anything.</p>
+  <form id="any">
+    <label for="moves">Moves</label>
+    <input id="moves" name="moves" autocomplete="off" spellcheck="false" maxlength="200" placeholder="44444444, or 9, or hello">
+    <button type="submit" class="line-button">Run</button>
+    <button type="button" class="line-button" id="random">Play 1,000 random games</button>
+  </form>
+  <pre class="shell on-white" id="any-shell" hidden></pre>
+</section>
+
+<section class="text">
+  <h2>What is proved</h2>
+  <p>The first player can always win this game. That has been known since 1988. This proof is about something more down to earth: the bytes in this one file, and what they print. This is the claim, as the proof checker sees it:</p>
+  <pre class="claim">Unbeatable =
+    (moves : List ℕ)
+    → (outcome strategy opening 0 moves ≢ HumanWins)
+    × (outcome strategy opening 0 moves ≢ Draw)
+    × (20 &lt; length moves
+        → outcome strategy opening 0 moves ≢ YourMove)</pre>
+  <p>In words: take any list of moves, of any length, legal or not. You haven't won, it isn't a draw, and by your 21st move the game is over. A second statement ties that to the program: what it prints is exactly the machine's moves and the outcome by those rules, unless a write fails.</p>
+  <p>The rules take about 100 lines, and they are the part to read. <a href="https://github.com/UnknownHacker1/unbeatable/blob/main/game/specs/Lib.antt">Read the rules and the claim</a>.</p>
+  <h3>How the proof goes</h3>
+  <p>The program takes the first of these that it can:</p>
+  <ol>
+    <li>Win right now.</li>
+    <li>If answering each of your moves on top of it, or in a paired column, is enough for the rest of the game, do that.</li>
+    <li>Win with at most three threats in a row, each of which you have to block.</li>
+    <li>Look the position up in a table of <span data-fact="table"></span> positions.</li>
+  </ol>
+  <p>The table came from a search that nobody has to trust. For each position in it, the proof checker works out all of your moves, and computes that every one leads to another position in the table or to a win by the first three rules. The second rule has a proof of its own, because it can go on until the board is full. The rest shows that these checks are enough, and that the program does what the rules say.</p>
+  <p>I also played it out on a real processor, as a test. <span data-fact="runs"></span> runs of the program cover every position you can reach and every move you can make there. That is <span data-fact="games"></span> different games, and the machine won them all. The longest takes <span data-fact="longest"></span> of your moves.</p>
+</section>
+
+<section class="text">
+  <h2>What you still have to trust</h2>
+  <p>A proof is about a statement, and it is only as good as the things that check it.</p>
+  <ul>
+    <li><strong>The rules.</strong> If they described some other game, the proof would be about that game. They're short, so read them.</li>
+    <li><strong>Rattle and its proof checker.</strong> Rattle is a research preview from Anthropic. A bug in the checker, in its model of x86 and Linux, or in the front end that reads the source could make a proof worthless. It came out on December 17, 2026, and bugs in programs it had proved were found within days.</li>
+    <li><strong>This page.</strong> The board and the small x86 emulator that runs the program in your browser aren't proved. For <span data-fact="compared"></span> of the test's runs, the emulator printed the same as a real processor. Run the file on a Linux machine to leave the page out of it.</li>
+    <li><strong>Memory.</strong> A proved program can still stop early if the system has no memory left. Then it prints no outcome at all.</li>
+  </ul>
+</section>
+
+<section class="text">
+  <h2>Check it yourself</h2>
+  <p>The program is <a href="unbeatable" download>one file of <span data-fact="size"></span> bytes</a> for x86-64 Linux. On a Linux machine:</p>
+  <pre class="commands">curl -O https://unknownhacker1.github.io/unbeatable/unbeatable
+chmod +x unbeatable
+./unbeatable 4435</pre>
+  <p>Your browser's copy has this SHA-256:</p>
+  <p class="hash" id="hash"></p>
+  <p id="hash-verdict"></p>
+  <p>To check the proof and build the same bytes, follow the steps in <a href="https://github.com/UnknownHacker1/unbeatable">the repository</a>.</p>
+  <p class="small">Made by <a href="https://github.com/UnknownHacker1">Abdelrahman Teima</a> with Claude, in <a href="https://github.com/anthropics/rattle">Rattle</a>. Not affiliated with Anthropic. This page sets no cookies and counts nothing. Its fonts come from Google Fonts.</p>
+</section>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

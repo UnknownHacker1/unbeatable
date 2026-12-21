@@ -1,0 +1,12 @@
+-- Written by solver/emit.cpp. The pieces of the table, which are in src/table.rt.
+from Rattle.unbeatable.types use
+    table-PART_0, table-PART_1, table-PART_2, table-PART_3, table-PART_4, table-PART_5,
+    table-PART_6, table-PART_7, table-PART_8, table-PART_9, table-PART_10, table-PART_11,
+    table-PART_12, table-PART_13, table-PART_14, table-PART_15, table-PART_16
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+unfoldable pub tables : List (List ℕ)
+tables =
+    table-PART_0 ∷ table-PART_1 ∷ table-PART_2 ∷ table-PART_3 ∷ table-PART_4 ∷ table-PART_5 ∷
+    table-PART_6 ∷ table-PART_7 ∷ table-PART_8 ∷ table-PART_9 ∷ table-PART_10 ∷ table-PART_11 ∷
+    table-PART_12 ∷ table-PART_13 ∷ table-PART_14 ∷ table-PART_15 ∷ table-PART_16 ∷ []

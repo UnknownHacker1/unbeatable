@@ -1,0 +1,200 @@
+-- Why the binary search finds what is in the table, and some small steps.
+from Prim.Native.Nat use suc, zero
+use Rattle.unbeatable.specs as specs
+from Rattle.unbeatable.types use Draw, Ends, HumanWins, Round
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, drop, eqb, false, inl, inr, leb, length, ltb, refl, take, true,
+    ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+ordered_both :
+    (low entry : ℕ) (rest : List ℕ) → specs.in_order low (entry ∷ rest) ≡ true
+    → (low ≤ entry / 8) × (specs.in_order (suc (entry / 8)) rest ≡ true)
+ordered_both low entry rest is = go (leb low (entry / 8)) refl is
+  where
+    go : (it : Bool) → leb low (entry / 8) ≡ it → cond it (specs.in_order (suc (entry / 8)) rest) false ≡ true
+        → (low ≤ entry / 8) × (specs.in_order (suc (entry / 8)) rest ≡ true)
+    go true on more = (grind only on, more)
+    go false _ none = absurd (cc only none)
+
+ordered_cons :
+    (low entry : ℕ) (rest : List ℕ) → low ≤ entry / 8 → specs.in_order (suc (entry / 8)) rest ≡ true
+    → specs.in_order low (entry ∷ rest) ≡ true
+ordered_cons low entry rest above more =
+    let yes : leb low (entry / 8) ≡ true = grind only above in
+    ap (λ it. cond it (specs.in_order (suc (entry / 8)) rest) false) yes ∙ more
+
+pub skips :
+    (entry key : ℕ) (rest : List ℕ) → entry / 8 ≢ key
+    → specs.look_up (entry ∷ rest) key ≡ specs.look_up rest key
+skips entry key rest other =
+    let no : eqb (entry / 8) key ≡ false = grind only other in
+    ap (λ yes. cond yes (entry % 8) (specs.look_up rest key)) no
+
+hits :
+    (entry key : ℕ) (rest : List ℕ) → entry / 8 ≡ key → specs.look_up (entry ∷ rest) key ≡ entry % 8
+hits entry key rest same =
+    let yes : eqb (entry / 8) key ≡ true = grind only same in
+    ap (λ it. cond it (entry % 8) (specs.look_up rest key)) yes
+
+none_below :
+    (low key : ℕ) (rest : List ℕ) → specs.in_order low rest ≡ true → key < low → specs.look_up rest key ≡ 7
+none_below _ _ [] _ _ = refl
+none_below low key (entry ∷ rest) is below =
+    let (above, more) = ordered_both low entry rest is in
+    skips entry key rest (omega only (above, below))
+    ∙ none_below (suc (entry / 8)) key rest more (omega only (above, below))
+
+least :
+    (at low entry : ℕ) (rest : List ℕ) → specs.in_order low rest ≡ true → get_elem? (drop at rest) 0 ≡ Some entry
+    → low ≤ entry / 8
+least zero low entry [] _ is = absurd (cc only is)
+least zero low entry (first ∷ rest) is there =
+    let same : first ≡ entry = cc only there in
+    subst (λ it. low ≤ it / 8) same (ordered_both low first rest is).0
+least (suc at) low entry [] _ there = absurd (cc only there)
+least (suc at) low entry (first ∷ rest) is there =
+    let (above, more) = ordered_both low first rest is in
+    let later = least at (suc (first / 8)) entry rest more there in
+    omega only (above, later)
+
+-- What the middle entry says about a key.
+abbrev pub Splits : (at low : ℕ) (rest : List ℕ) (entry key : ℕ) → Type 0
+Splits at low rest entry key =
+    (entry / 8 ≡ key → entry % 8 ≡ specs.look_up rest key)
+    × (key < entry / 8
+      → (specs.in_order low (take at rest) ≡ true) × (specs.look_up (take at rest) key ≡ specs.look_up rest key))
+    × (entry / 8 < key
+      → (specs.in_order (suc (entry / 8)) (drop 1 (drop at rest)) ≡ true)
+      × (specs.look_up (drop 1 (drop at rest)) key ≡ specs.look_up rest key))
+
+pub splits :
+    (at low : ℕ) (rest : List ℕ) (entry key : ℕ) → specs.in_order low rest ≡ true
+    → get_elem? (drop at rest) 0 ≡ Some entry → Splits at low rest entry key
+splits zero low [] entry key _ there = absurd (cc only there)
+splits zero low (first ∷ rest) entry key is there =
+    let same : first ≡ entry = cc only there in
+    subst (λ it. Splits zero low (first ∷ rest) it key) same (
+      let (above, more) = ordered_both low first rest is in
+      (λ here. sym (hits first key rest here),
+        λ below. (refl, sym (none_below (first / 8) key (first ∷ rest)
+            (ordered_cons (first / 8) first rest (omega only refl) more) below)),
+        λ beyond. (more, sym (skips first key rest (omega only beyond)))))
+splits (suc at) low [] entry key _ there = absurd (cc only there)
+splits (suc at) low (first ∷ rest) entry key is there =
+    let (above, more) = ordered_both low first rest is in
+    let (here, before, after) = splits at (suc (first / 8)) rest entry key more there in
+    let less = least at (suc (first / 8)) entry rest more there in
+    (λ same. here same ∙ sym (skips first key rest (omega only (same, less))),
+      λ below.
+        let (ordered, found) = before below in
+        (ordered_cons low first (take at rest) above ordered,
+          ap (λ it. cond (eqb (first / 8) key) (first % 8) it) found),
+      λ beyond.
+        let (ordered, found) = after beyond in
+        (ordered, found ∙ sym (skips first key rest (omega only (beyond, less)))))
+
+pub drop_length : (at : ℕ) (rest : List ℕ) → at ≤ length rest → length (drop at rest) + at ≡ length rest
+drop_length zero rest _ = omega
+drop_length (suc at) [] none = absurd (omega only none)
+drop_length (suc at) (first ∷ rest) fits = let shorter = drop_length at rest (omega only fits) in omega only shorter
+
+pub take_length : (at : ℕ) (rest : List ℕ) → at ≤ length rest → length (take at rest) ≡ at
+take_length zero rest _ = refl
+take_length (suc at) [] none = absurd (omega only none)
+take_length (suc at) (first ∷ rest) fits = ap suc (take_length at rest (omega only fits))
+
+pub none_there : (rest : List ℕ) (key : ℕ) → length rest ≤ 0 → 7 ≡ specs.look_up rest key
+none_there [] _ _ = refl
+none_there (_ ∷ _) _ none = absurd (omega only none)
+
+-- The pieces of the table.
+pub nth_in_order :
+    (index : ℕ) (tables : List (List ℕ)) → specs.all_in_order tables ≡ true
+    → specs.in_order 0 (specs.nth_table tables index) ≡ true
+nth_in_order _ [] _ = refl
+nth_in_order index (table ∷ tables) is =
+    go (specs.in_order 0 table) refl is index (λ more. nth_in_order (index - 1) tables more)
+  where
+    go : (it : Bool) → specs.in_order 0 table ≡ it → cond it (specs.all_in_order tables) false ≡ true
+        → (index : ℕ)
+        → (specs.all_in_order tables ≡ true → specs.in_order 0 (specs.nth_table tables (index - 1)) ≡ true)
+        → specs.in_order 0 (specs.nth_table (table ∷ tables) index) ≡ true
+    go true on _ zero _ = on
+    go true _ more (suc index) later =
+        let less : suc index - 1 ≡ index = omega in
+        ap (λ it. specs.in_order 0 (specs.nth_table tables it)) (sym less) ∙ later more
+    go false _ none _ _ = absurd (cc only none)
+
+pub nth_none : (index : ℕ) (tables : List (List ℕ)) → length tables ≤ index → specs.nth_table tables index ≡ []
+nth_none _ [] _ = refl
+nth_none zero (_ ∷ _) none = absurd (omega only none)
+nth_none (suc index) (_ ∷ tables) none = nth_none index tables (omega only none)
+
+pub is_nth :
+    (index key column : ℕ) (tables : List (List ℕ)) → index < length tables
+    → column ≡ specs.look_up (specs.nth_table tables index) key → column < 7
+    → column ≡ specs.look_up_any (drop index tables) key
+is_nth index key column [] some _ _ = absurd (omega only some)
+is_nth zero key column (table ∷ tables) _ is small =
+    let yes : ltb (specs.look_up table key) 7 ≡ true = grind only (is, small) in
+    is ∙ sym (ap (λ it. cond it (specs.look_up table key) (specs.look_up_any tables key)) yes)
+is_nth (suc index) key column (table ∷ tables) some is small =
+    is_nth index key column tables (omega only some) is small
+
+pub one_less :
+    (index key : ℕ) (tables : List (List ℕ)) → 7 ≤ specs.look_up (specs.nth_table tables index) key
+    → specs.look_up_any (drop (suc index) tables) key ≡ specs.look_up_any (drop index tables) key
+one_less zero key [] _ = refl
+one_less (suc index) key [] _ = refl
+one_less zero key (table ∷ tables) none =
+    let no : ltb (specs.look_up table key) 7 ≡ false = grind only none in
+    sym (ap (λ it. cond it (specs.look_up table key) (specs.look_up_any tables key)) no)
+one_less (suc index) key (table ∷ tables) none = one_less index key tables none
+
+pub none_left :
+    (index key : ℕ) (tables : List (List ℕ)) → length tables ≤ index
+    → 7 ≡ specs.look_up_any (drop index tables) key
+none_left zero key [] _ = refl
+none_left (suc index) key [] _ = refl
+none_left zero key (_ ∷ _) none = absurd (omega only none)
+none_left (suc index) key (_ ∷ tables) none = none_left index key tables (omega only none)
+
+-- What is left of a round once your piece has landed.
+abbrev landed : (machine human digit : ℕ) (four full : Bool) (after : ℕ) → Round
+landed machine human digit four full after =
+    cond four (Ends HumanWins)
+      (cond full (Ends Draw)
+        (specs.answered (specs.strategy machine human after (specs.column_of digit)) machine after
+          (specs.landing (bit_or machine after) (specs.strategy machine human after (specs.column_of digit)))))
+
+pub drawn_round :
+    (machine human digit cell after : ℕ)
+    → specs.landing (bit_or machine human) (specs.column_of digit) ≡ Some cell
+    → after ≡ specs.with_cell human cell
+    → specs.four_in_a_row after ≡ false
+    → specs.is_full (bit_or machine after) ≡ true
+    → specs.round specs.strategy machine human digit ≡ Ends Draw
+drawn_round machine human digit cell after lands is_after safe full =
+    ap (specs.played specs.strategy machine human (specs.column_of digit)) lands
+    ∙ ap (λ it. landed machine human digit (specs.four_in_a_row it) (specs.is_full (bit_or machine it)) it) (sym is_after)
+    ∙ ap (λ it. landed machine human digit it (specs.is_full (bit_or machine after)) after) safe
+    ∙ ap (λ it. landed machine human digit false it after) full
+
+-- A round, once you haven't won or drawn.
+pub same_round :
+    (machine human digit cell column after : ℕ)
+    → specs.landing (bit_or machine human) (specs.column_of digit) ≡ Some cell
+    → after ≡ specs.with_cell human cell
+    → specs.four_in_a_row after ≡ false
+    → specs.is_full (bit_or machine after) ≡ false
+    → column ≡ specs.strategy machine human after (specs.column_of digit)
+    → specs.round specs.strategy machine human digit
+      ≡ specs.answered column machine after (specs.landing (bit_or machine after) column)
+same_round machine human digit cell column after lands is_after safe room is_column =
+    ap (specs.played specs.strategy machine human (specs.column_of digit)) lands
+    ∙ ap (λ it. landed machine human digit (specs.four_in_a_row it) (specs.is_full (bit_or machine it)) it) (sym is_after)
+    ∙ ap (λ it. landed machine human digit it (specs.is_full (bit_or machine after)) after) safe
+    ∙ ap (λ it. landed machine human digit false it after) room
+    ∙ ap (λ it. specs.answered it machine after (specs.landing (bit_or machine after) it)) (sym is_column)

@@ -1,0 +1,89 @@
+-- Each round fills two of the 42 cells, so a game can't go on for long.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.OnTop use Lands, landing_is
+use Rattle.unbeatable.specs as specs
+from RattleGenerated.Prelude use
+    Bool, Option, Some, bit_or, cond, eqb, false, inl, inr, refl, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Bits use test_bit, test_bit-bit_or, test_bit-two-pow
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- How many of the first cells are empty.
+abbrev pub empty_below : (cells taken : ℕ) → ℕ
+empty_below zero _ = 0
+empty_below (suc cell) taken = cond (eqb (cell % 7) 6 || test_bit taken cell) 0 1 + empty_below cell taken
+
+abbrev Adds : (taken taken' cell : ℕ) → Type 0
+Adds taken taken' cell = (i : ℕ) → test_bit taken' i ≡ (test_bit taken i || eqb i cell)
+
+no_more : (cells taken taken' cell : ℕ) → Adds taken taken' cell → empty_below cells taken' ≤ empty_below cells taken
+no_more zero _ _ _ _ = omega only refl
+no_more (suc top) taken taken' cell adds =
+    go (eqb (top % 7) 6) (test_bit taken top) (eqb top cell) (test_bit taken' top) (adds top) (no_more top taken taken' cell adds)
+  where
+    go :
+        (edge old same new : Bool) → new ≡ (old || same) → empty_below top taken' ≤ empty_below top taken
+        → cond (edge || new) 0 1 + empty_below top taken' ≤ cond (edge || old) 0 1 + empty_below top taken
+    go true _ _ _ _ below = omega only below
+    go false true _ true _ below = omega only below
+    go false true _ false is _ = absurd (cc only is)
+    go false false _ true _ below = omega only below
+    go false false _ false _ below = omega only below
+
+one_less_empty :
+    (cells taken taken' cell : ℕ) → Adds taken taken' cell → cell < cells → test_bit taken cell ≡ false
+    → cell % 7 ≢ 6 → empty_below cells taken' < empty_below cells taken
+one_less_empty zero _ _ _ _ inside _ _ = absurd (omega only inside)
+one_less_empty (suc top) taken taken' cell adds inside empty not_edge =
+    let cases : (cell ≡ top) ⊎ (cell < top) = omega only inside in
+    elim cases [
+      inl same ↦
+        let is_same : eqb top cell ≡ true = grind only same in
+        let new : test_bit taken' top ≡ true = adds top ∙ grind only is_same in
+        let old : test_bit taken top ≡ false = subst (λ it. test_bit taken it ≡ false) same empty in
+        let edge : eqb (top % 7) 6 ≡ false =
+          let other : top % 7 ≢ 6 = subst (λ it. it % 7 ≢ 6) same not_edge in grind only other in
+        let below = no_more top taken taken' cell adds in
+        let left : cond {A = ℕ} (eqb (top % 7) 6 || test_bit taken' top) 0 1 ≡ 0 =
+          ap (λ it. cond (it || test_bit taken' top) 0 1) edge ∙ ap (λ it. cond it 0 1) new in
+        let right : cond {A = ℕ} (eqb (top % 7) 6 || test_bit taken top) 0 1 ≡ 1 =
+          ap (λ it. cond (it || test_bit taken top) 0 1) edge ∙ ap (λ it. cond it 0 1) old in
+        omega only (below, left, right)
+      | inr lower ↦
+        go (eqb (top % 7) 6) (test_bit taken top) (eqb top cell) (test_bit taken' top) (adds top)
+          (one_less_empty top taken taken' cell adds lower empty not_edge)
+    ]
+  where
+    go :
+        (edge old same new : Bool) → new ≡ (old || same) → empty_below top taken' < empty_below top taken
+        → cond (edge || new) 0 1 + empty_below top taken' < cond (edge || old) 0 1 + empty_below top taken
+    go true _ _ _ _ below = omega only below
+    go false true _ true _ below = omega only below
+    go false true _ false is _ = absurd (cc only is)
+    go false false _ true _ below = omega only below
+    go false false _ false _ below = omega only below
+
+-- A piece that lands fills an empty cell.
+fills :
+    (taken taken' column cell : ℕ) → specs.landing taken column ≡ Some cell → Adds taken taken' cell
+    → empty_below 49 taken' < empty_below 49 taken
+fills taken taken' column cell lands adds =
+    let (on, low, high, empty, _) = landing_is taken column cell lands in
+    one_less_empty 49 taken taken' cell adds (omega only (on, high)) empty (omega only (low, high))
+
+-- A round fills two.
+pub two_less :
+    (machine human column cell played answer : ℕ)
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → specs.landing (bit_or machine (specs.with_cell human cell)) played ≡ Some answer
+    → empty_below 49 (bit_or (specs.with_cell machine answer) (specs.with_cell human cell)) + 2
+      ≤ empty_below 49 (bit_or machine human)
+two_less machine human column cell played answer lands answers =
+    let first = fills (bit_or machine human) (bit_or machine (specs.with_cell human cell)) column cell lands
+      (λ i. grind only (test_bit-bit_or machine (specs.with_cell human cell) i, test_bit-bit_or machine human i,
+            test_bit-bit_or human (2 ^ cell) i, test_bit-two-pow cell i)) in
+    let second = fills (bit_or machine (specs.with_cell human cell))
+      (bit_or (specs.with_cell machine answer) (specs.with_cell human cell)) played answer answers
+      (λ i. grind only (test_bit-bit_or machine (specs.with_cell human cell) i,
+            test_bit-bit_or (specs.with_cell machine answer) (specs.with_cell human cell) i,
+            test_bit-bit_or machine (2 ^ answer) i, test_bit-two-pow answer i)) in
+    omega only (first, second)

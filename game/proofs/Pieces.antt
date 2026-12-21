@@ -1,0 +1,57 @@
+-- Written by solver/emit.cpp.
+from RattleGenerated.Prelude use ThisTarget
+mod Pieces ⦃this_target : ThisTarget⦄ where
+from Rattle.unbeatable.crate.needs use table-table-returns-goal
+from Rattle.unbeatable.crate.proofs.Search use nth_none
+use Rattle.unbeatable.specs as specs
+from Rattle.unbeatable.specs.Tables use tables
+from Rattle.unbeatable.types use table-TABLES
+from RattleGenerated.Prelude use inl, inr, length, refl, ℕ, ◌≡◌, ◌≤◌
+from std.Path use ap, sym, ◌∙◌
+
+pub pieces : length specs.tables ≡ table-TABLES
+unfolding tables
+pieces = refl
+
+pub table-table-returns {𝓁} : table-table-returns-goal {𝓁}
+unfolding tables
+table-table-returns known =
+    elim known.match-index.branch [
+      inl way ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_0.is)
+      | inr (inl way) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_1.is)
+      | inr (inr (inl way)) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_2.is)
+      | inr (inr (inr (inl way))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_3.is)
+      | inr (inr (inr (inr (inl way)))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_4.is)
+      | inr (inr (inr (inr (inr (inl way))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_5.is)
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_6.is)
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_7.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_8.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_9.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_10.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_11.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_12.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_13.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_14.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_15.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))))) ↦
+        ap (λ it. it.now) way.value-is ∙ ap (specs.nth_table specs.tables) (sym way.in_16.is)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))))))))))) ↦
+        let far : 17 ≤ known.args.index = grind (way.in_default.is) in
+        ap (λ it. it.now) way.value-is ∙ sym (nth_none known.args.index specs.tables far)
+    ]

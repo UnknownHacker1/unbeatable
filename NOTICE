@@ -1,0 +1,8 @@
+unbeatable
+Copyright 2026 Abdelrahman Teima
+
+The function `print` in game/src/main.rt, and the part of game/specs/Lib.antt and
+game/proofs/Lib.antt about writing the text, are from the `echo` program in Rattle
+(https://github.com/anthropics/rattle, rattle/tests/programs/inputs/echo).
+Copyright 2026 Anthropic PBC, Apache License 2.0. They were changed to fit this
+program.

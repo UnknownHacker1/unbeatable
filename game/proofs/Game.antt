@@ -1,0 +1,262 @@
+-- Why no game is lost or drawn, if every entry of the tree is right.
+--
+-- When it is your move, the position is safe: the machine has won, or one of the
+-- ways to answer on top applies, or each reply leads to a board where the machine
+-- has a good move. The machine's answer always makes a safe position again.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.Count use empty_below, two_less
+from Rattle.unbeatable.crate.proofs.OnTop use both, landing_is
+from Rattle.unbeatable.crate.proofs.Threats use
+    Weaker, beaten, beats_all_weaker, beats_each, finishes, forced_is, not_full_if_legal, one_more
+from Rattle.unbeatable.crate.proofs.Tree use
+    Agrees, Found, Tree, all_right, found, found_right, good, is_listed, is_mirrored, is_right, is_safe, is_same, nothing, plays_well, seek
+from Rattle.unbeatable.crate.proofs.Ways use all_sound, any_holds, finds_answer, finds_none, nth_any
+use Rattle.unbeatable.specs as specs
+from Rattle.unbeatable.types use BadMove, Continues, Draw, Ends, HumanWins, MachineWins, Outcome, Round, YourMove, ways-WAYS
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, eqb, false, inl, inr, leb, length, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌,
+    ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub data Safe (tree : Tree) (machine human : ℕ) : Type 0 where
+  won : specs.four_in_a_row machine ≡ true → Safe tree machine human
+  on_top : any_holds ways-WAYS machine human ≡ true → Safe tree machine human
+  ready : specs.beats_all (good tree) 7 0 machine human ≡ true → Safe tree machine human
+
+-- The answer makes a safe position.
+abbrev Answers : (tree : Tree) (machine human column : ℕ) → Type 0
+Answers tree machine human column =
+    (cell : ℕ) × (specs.landing (bit_or machine human) column ≡ Some cell) × Safe tree (specs.with_cell machine cell) human
+
+-- An entry that was checked.
+checked :
+    (tree : Tree) (machine human column hint : ℕ) → plays_well tree machine human column hint ≡ true
+    → Answers tree machine human column
+checked tree machine human column hint = go (specs.landing (bit_or machine human) column) refl hint
+  where
+    go :
+        (it : Option ℕ) → specs.landing (bit_or machine human) column ≡ it → (hint : ℕ)
+        → elim it [ None ↦ false | Some cell ↦ is_safe tree hint (specs.with_cell machine cell) human ] ≡ true
+        → Answers tree machine human column
+    go None _ _ is = absurd (cc only is)
+    go (Some cell) lands zero is = (cell, lands, ready is)
+    go (Some cell) lands (suc way) is =
+        (cell, lands, on_top (nth_any ways-WAYS way (specs.with_cell machine cell) human is))
+
+from_table :
+    (tree : Tree) (tables : List (List ℕ)) (machine human : ℕ) → all_right tree tree ≡ true → Agrees tree tables
+    → is_listed tree machine human ≡ true
+    → Answers tree machine human (specs.table_move tables machine human)
+from_table tree tables machine human right same =
+    go (leb here there) (seek tree here) refl (seek tree there) refl
+  where
+    here : ℕ
+    here = specs.position_of machine human
+    there : ℕ
+    there = specs.position_of (specs.flip machine) (specs.flip human)
+    go :
+        (first : Bool) (a : Found) → seek tree here ≡ a → (b : Found) → seek tree there ≡ b
+        → cond first (is_same machine human (seek tree here)) (is_mirrored machine human (seek tree there)) ≡ true
+        → Answers tree machine human
+          (cond first (specs.look_up_any tables here) (specs.flip_column (specs.look_up_any tables there)))
+    go true nothing at _ _ is = absurd (cc only (is, ap (is_same machine human) at))
+    go false _ _ nothing at is = absurd (cc only (is, ap (is_mirrored machine human) at))
+    go true (found entry board) at _ _ is =
+        let (m, h) = both (eqb machine (board / 2 ^ 49)) _ (sym (ap (is_same machine human) at) ∙ is) in
+        let is_m : machine ≡ board / 2 ^ 49 = grind only m in
+        let is_h : human ≡ board % 2 ^ 49 = grind only h in
+        let (hint, fine) = found_right tree tree here entry board right at in
+        let (well, _) = both (plays_well tree (board / 2 ^ 49) (board % 2 ^ 49) (entry % 8) (hint / 256)) _ fine in
+        checked tree machine human (specs.look_up_any tables here) (hint / 256)
+          (ap (λ it. plays_well tree machine human it (hint / 256)) (same here entry board at)
+            ∙ ap (λ it. plays_well tree it human (entry % 8) (hint / 256)) is_m
+            ∙ ap (λ it. plays_well tree (board / 2 ^ 49) it (entry % 8) (hint / 256)) is_h
+            ∙ well)
+    go false _ _ (found entry board) at is =
+        let (m, h) = both (eqb machine (specs.flip (board / 2 ^ 49))) _ (sym (ap (is_mirrored machine human) at) ∙ is) in
+        let is_m : machine ≡ specs.flip (board / 2 ^ 49) = grind only m in
+        let is_h : human ≡ specs.flip (board % 2 ^ 49) = grind only h in
+        let (hint, fine) = found_right tree tree there entry board right at in
+        let (_, well) = both (plays_well tree (board / 2 ^ 49) (board % 2 ^ 49) (entry % 8) (hint / 256)) _ fine in
+        checked tree machine human (specs.flip_column (specs.look_up_any tables there)) (hint % 256)
+          (ap (λ it. plays_well tree machine human (specs.flip_column it) (hint % 256)) (same there entry board at)
+            ∙ ap (λ it. plays_well tree it human (specs.flip_column (entry % 8)) (hint % 256)) is_m
+            ∙ ap (λ it. plays_well tree (specs.flip (board / 2 ^ 49)) it (specs.flip_column (entry % 8)) (hint % 256)) is_h
+            ∙ well)
+
+-- What two threats can force is good, since three can.
+good_if_two : (tree : Tree) → Weaker (good tree) (specs.can_force 2)
+good_if_two tree machine human is = go (is_listed tree machine human) (one_more 2 machine human is)
+  where
+    go : (it : Bool) → specs.can_force 3 machine human ≡ true → (it || specs.can_force 3 machine human) ≡ true
+    go true _ = refl
+    go false is = is
+
+by_threats :
+    (tree : Tree) (machine human column : ℕ)
+    → specs.finishing 7 0 machine (bit_or machine human) ≡ None
+    → specs.forced 3 machine human ≡ Some column
+    → Answers tree machine human column
+by_threats tree machine human column none is =
+    let (cell, lands, _, rest) = forced_is 2 machine human column none is in
+    (cell, lands,
+      ready
+        (beats_all_weaker (good tree) (specs.can_force 2) (good_if_two tree) 7 0 (specs.with_cell machine cell) human rest))
+
+-- The machine's move on a good board, if it can't answer on top.
+moves_well :
+    (tree : Tree) (tables : List (List ℕ)) (machine human : ℕ) → all_right tree tree ≡ true → Agrees tree tables
+    → specs.finishing 7 0 machine (bit_or machine human) ≡ None
+    → good tree machine human ≡ true
+    → Answers tree machine human (specs.else_use (specs.forced 3 machine human) (specs.table_move tables machine human))
+moves_well tree tables machine human right same none fine =
+    go (specs.forced 3 machine human) refl
+  where
+    listed_then : (it : Bool) → (it || specs.is_some (specs.forced 3 machine human)) ≡ true
+        → specs.forced 3 machine human ≡ None → it ≡ true
+    listed_then true _ _ = refl
+    listed_then false is nothing_forced = absurd (cc only (is, ap specs.is_some nothing_forced))
+    go :
+        (it : Option ℕ) → specs.forced 3 machine human ≡ it
+        → Answers tree machine human (specs.else_use it (specs.table_move tables machine human))
+    go (Some column) is = by_threats tree machine human column none is
+    go None is = from_table tree tables machine human right same (listed_then (is_listed tree machine human) fine is)
+
+abbrev pub Sound : (tree : Tree) (tables : List (List ℕ)) → Type 0
+Sound tree tables =
+    (all_right tree tree ≡ true) × Agrees tree tables × (all_sound ways-WAYS ways-WAYS ≡ true)
+
+abbrev plays : List (List ℕ) → specs.Strategy
+plays tables = specs.choice ways-WAYS (specs.table_move tables)
+
+-- ONE ROUND
+abbrev Next : (tree : Tree) (tables : List (List ℕ)) (machine human column cell : ℕ) → Type 0
+Next tree tables machine human column cell =
+    (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+    × Answers tree machine (specs.with_cell human cell) (plays tables machine human (specs.with_cell human cell) column)
+
+one_round :
+    (tree : Tree) (tables : List (List ℕ)) (machine human column cell : ℕ) → Sound tree tables
+    → Safe tree machine human → specs.four_in_a_row machine ≡ false
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → Next tree tables machine human column cell
+one_round tree tables machine human column cell (right, same, sounds) safe not_won lands =
+    by safe (any_holds ways-WAYS machine human) refl
+  where
+    after : ℕ
+    after = specs.with_cell human cell
+    wins_or :
+        (rest : ℕ) (it : Option ℕ) → specs.finishing 7 0 machine (bit_or machine after) ≡ it
+        → (specs.finishing 7 0 machine (bit_or machine after) ≡ None → Answers tree machine after rest)
+        → Answers tree machine after (specs.else_use it rest)
+    wins_or _ (Some column) is _ =
+        let (at, legal, four) = finishes 7 0 machine (bit_or machine after) column is in (at, legal, won four)
+    wins_or _ None is later = later is
+    ways_apply :
+        any_holds ways-WAYS machine human ≡ true → Next tree tables machine human column cell
+    ways_apply applies =
+        let (not_yours, (played, answer, plays_it, legal, next)) =
+          finds_answer ways-WAYS ways-WAYS machine human column cell (λ _ _ is. is) sounds not_won lands applies in
+        (not_yours,
+          wins_or _ (specs.finishing 7 0 machine (bit_or machine after)) refl λ _.
+            subst
+              (λ it. Answers tree machine after
+                  (specs.else_use it (specs.else_use (specs.forced 3 machine after) (specs.table_move tables machine after))))
+              (sym plays_it) (answer, legal, on_top next))
+    by :
+        Safe tree machine human → (it : Bool) → any_holds ways-WAYS machine human ≡ it
+        → Next tree tables machine human column cell
+    by (won is) _ _ = absurd (cc only (is, not_won))
+    by (on_top is) _ _ = ways_apply is
+    by (ready _) true is = ways_apply is
+    by (ready replies) false fails =
+        let (on, _, _, _, _) = landing_is (bit_or machine human) column cell lands in
+        let (not_yours, fine) =
+          beaten (good tree) machine human column cell
+            (beats_each (good tree) 7 0 machine human column replies (omega only refl) (omega only on)) lands in
+        (not_yours,
+          wins_or _ (specs.finishing 7 0 machine (bit_or machine after)) refl λ none.
+            subst
+              (λ it. Answers tree machine after
+                  (specs.else_use it (specs.else_use (specs.forced 3 machine after) (specs.table_move tables machine after))))
+              (sym (finds_none ways-WAYS machine human column fails))
+              (moves_well tree tables machine after right same none fine))
+
+-- ALL GAMES
+abbrev pub Fine : (over : Type 0) → Outcome → Type 0
+Fine over it = (it ≢ HumanWins) × (it ≢ Draw) × (over → it ≢ YourMove)
+
+win_is_fine : (over : Type 0) → Fine over MachineWins
+win_is_fine over = (λ is. cc only is, λ is. cc only is, λ _ is. cc only is)
+
+refusal_is_fine : (over : Type 0) → Fine over BadMove
+refusal_is_fine over = (λ is. cc only is, λ is. cc only is, λ _ is. cc only is)
+
+-- Once the machine has moved, it has won or the game goes on.
+stands :
+    (machine : ℕ)
+    → (specs.standing machine ≡ Some MachineWins)
+    ⊎ ((specs.standing machine ≡ None) × (specs.four_in_a_row machine ≡ false))
+stands machine = go (specs.four_in_a_row machine) refl
+  where
+    go :
+        (four : Bool) → specs.four_in_a_row machine ≡ four
+        → (cond four (Some MachineWins) None ≡ Some MachineWins)
+        ⊎ ((cond four (Some MachineWins) None ≡ None) × (specs.four_in_a_row machine ≡ false))
+    go true _ = inl refl
+    go false no_four = inr (refl, no_four)
+
+abbrev Rest : (s : specs.Strategy) (moves : List ℕ) → Round → Outcome
+Rest s moves it = elim it [ Ends over ↦ over | Continues machine human _ ↦ specs.outcome s machine human moves ]
+
+pub all_games :
+    (tree : Tree) (tables : List (List ℕ)) → Sound tree tables
+    → (moves : List ℕ) (machine human : ℕ) → Safe tree machine human
+    → Fine (empty_below 49 (bit_or machine human) < 2 * length moves)
+      (specs.outcome (plays tables) machine human moves)
+all_games tree tables sound [] machine human safe =
+    elim (stands machine) [
+      inl over ↦
+        subst (Fine _) (sym (ap (λ it. elim it [ Some over ↦ over | None ↦ YourMove ]) over)) (win_is_fine _)
+      | inr (going, _) ↦
+        subst (Fine _) (sym (ap (λ it. elim it [ Some over ↦ over | None ↦ YourMove ]) going))
+          (λ is. cc only is, λ is. cc only is, λ enough. absurd (omega only enough))
+    ]
+all_games tree tables sound (digit ∷ moves) machine human safe =
+    let after : Option Outcome → Outcome = λ it.
+      elim it [ Some over ↦ over | None ↦ Rest (plays tables) moves (specs.round (plays tables) machine human digit) ] in
+    let over : Type 0 = empty_below 49 (bit_or machine human) < 2 * length (digit ∷ moves) in
+    elim (stands machine) [
+      inl is_over ↦ subst (Fine over) (sym (ap after is_over)) (win_is_fine over)
+      | inr (going, not_won) ↦
+        subst (Fine over) (sym (ap after going))
+          (go not_won (specs.landing (bit_or machine human) (specs.column_of digit)) refl (all_games tree tables sound moves))
+    ]
+  where
+    column : ℕ
+    column = specs.column_of digit
+    go :
+        specs.four_in_a_row machine ≡ false
+        → (it : Option ℕ) → specs.landing (bit_or machine human) column ≡ it
+        → ((m h : ℕ) → Safe tree m h
+          → Fine (empty_below 49 (bit_or m h) < 2 * length moves) (specs.outcome (plays tables) m h moves))
+        → Fine (empty_below 49 (bit_or machine human) < 2 * length (digit ∷ moves))
+          (Rest (plays tables) moves (specs.played (plays tables) machine human column it))
+    go _ None _ _ = refusal_is_fine _
+    go not_won (Some cell) lands later =
+        let after = specs.with_cell human cell in
+        let (not_yours, (answer, legal, next)) =
+          one_round tree tables machine human column cell sound safe not_won lands in
+        let played = plays tables machine human after column in
+        let fewer = two_less machine human column cell played answer lands legal in
+        let (no_win, no_draw, ends) = later (specs.with_cell machine answer) after next in
+        let is_round : specs.played (plays tables) machine human column (Some cell)
+            ≡ Continues (specs.with_cell machine answer) after played =
+          ap (λ it. cond it (Ends HumanWins) (cond (specs.is_full (bit_or machine after)) (Ends Draw)
+              (specs.answered played machine after (specs.landing (bit_or machine after) played)))) not_yours
+          ∙ ap (λ it. cond it (Ends Draw)
+              (specs.answered played machine after (specs.landing (bit_or machine after) played)))
+            (not_full_if_legal (bit_or machine after) played answer legal)
+          ∙ ap (specs.answered played machine after) legal in
+        subst (Fine _) (sym (ap (Rest (plays tables) moves) is_round))
+          (no_win, no_draw, λ enough. ends (omega only (enough, fewer)))

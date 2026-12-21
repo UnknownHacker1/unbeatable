@@ -1,0 +1,169 @@
+-- All the ways to answer on top, in the program's list of them.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.OnTop use answers_well, both, sound_way
+use Rattle.unbeatable.specs as specs
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, eqb, false, inl, inr, refl, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Does one of the ways apply?
+abbrev pub any_holds : List ℕ → (machine human : ℕ) → Bool
+any_holds (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) machine human =
+    cond (specs.holds yours base ups left right machine human) true (any_holds ways machine human)
+any_holds _ _ _ = false
+
+abbrev pub nth_holds : List ℕ → (index machine human : ℕ) → Bool
+nth_holds (yours ∷ base ∷ ups ∷ left ∷ right ∷ _) zero machine human =
+    specs.holds yours base ups left right machine human
+nth_holds (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ ways) (suc index) machine human = nth_holds ways index machine human
+nth_holds _ _ _ _ = false
+
+pub nth_any :
+    (ways : List ℕ) (index machine human : ℕ) → nth_holds ways index machine human ≡ true
+    → any_holds ways machine human ≡ true
+nth_any [] zero _ _ is = absurd (cc only is)
+nth_any [] (suc _) _ _ is = absurd (cc only is)
+nth_any (_ ∷ []) zero _ _ is = absurd (cc only is)
+nth_any (_ ∷ []) (suc _) _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ []) zero _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ []) (suc _) _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ _ ∷ []) zero _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ _ ∷ []) (suc _) _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ _ ∷ _ ∷ []) zero _ _ is = absurd (cc only is)
+nth_any (_ ∷ _ ∷ _ ∷ _ ∷ []) (suc _) _ _ is = absurd (cc only is)
+nth_any (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) zero machine human is =
+    ap (λ it. cond it true (any_holds ways machine human)) is
+nth_any (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) (suc index) machine human is =
+    go (specs.holds yours base ups left right machine human) (nth_any ways index machine human is)
+  where
+    go : (it : Bool) → any_holds ways machine human ≡ true → cond it true (any_holds ways machine human) ≡ true
+    go true _ = refl
+    go false found = found
+
+-- Is this way in the list, without a pair of columns?
+abbrev pub has : List ℕ → (yours base ups : ℕ) → Bool
+has (yours' ∷ base' ∷ ups' ∷ left ∷ right ∷ ways) yours base ups =
+    cond (eqb yours' yours && (eqb base' base && (eqb ups' ups && (eqb left 7 && eqb right 7)))) true
+      (has ways yours base ups)
+has _ _ _ _ = false
+
+abbrev pub all_sound : (all ways : List ℕ) → Bool
+all_sound all (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) =
+    sound_way yours base ups left right && (has all yours base ups && all_sound all ways)
+all_sound _ _ = true
+
+has_holds :
+    (ways : List ℕ) (yours base ups machine human : ℕ) → has ways yours base ups ≡ true
+    → specs.holds yours base ups 7 7 machine human ≡ true → any_holds ways machine human ≡ true
+has_holds [] _ _ _ _ _ is _ = absurd (cc only is)
+has_holds (_ ∷ []) _ _ _ _ _ is _ = absurd (cc only is)
+has_holds (_ ∷ _ ∷ []) _ _ _ _ _ is _ = absurd (cc only is)
+has_holds (_ ∷ _ ∷ _ ∷ []) _ _ _ _ _ is _ = absurd (cc only is)
+has_holds (_ ∷ _ ∷ _ ∷ _ ∷ []) _ _ _ _ _ is _ = absurd (cc only is)
+has_holds (yours' ∷ base' ∷ ups' ∷ left ∷ right ∷ ways) yours base ups machine human is holds =
+    go (eqb yours' yours && (eqb base' base && (eqb ups' ups && (eqb left 7 && eqb right 7)))) refl is
+      (specs.holds yours' base' ups' left right machine human) refl
+      (λ later. has_holds ways yours base ups machine human later holds)
+  where
+    go :
+        (here : Bool)
+        → (eqb yours' yours && (eqb base' base && (eqb ups' ups && (eqb left 7 && eqb right 7)))) ≡ here
+        → cond here true (has ways yours base ups) ≡ true
+        → (it : Bool) → specs.holds yours' base' ups' left right machine human ≡ it
+        → (has ways yours base ups ≡ true → any_holds ways machine human ≡ true)
+        → cond it true (any_holds ways machine human) ≡ true
+    go _ _ _ true _ _ = refl
+    go false _ found false _ later = later found
+    go true same _ false fails _ =
+        let (s1, r1) = both (eqb yours' yours) _ same in
+        let (s2, r2) = both (eqb base' base) _ r1 in
+        let (s3, r3) = both (eqb ups' ups) _ r2 in
+        let (s4, s5) = both (eqb left 7) _ r3 in
+        let e1 : yours' ≡ yours = grind only s1 in
+        let e2 : base' ≡ base = grind only s2 in
+        let e3 : ups' ≡ ups = grind only s3 in
+        let e4 : left ≡ 7 = grind only s4 in
+        let e5 : right ≡ 7 = grind only s5 in
+        absurd (cc only (fails, holds, e1, e2, e3, e4, e5))
+
+-- If one applies and you move, then the program finds a legal answer after which
+-- one applies again.
+pub finds_answer :
+    (all ways : List ℕ) (machine human column cell : ℕ)
+    → ((m h : ℕ) → any_holds ways m h ≡ true → any_holds all m h ≡ true)
+    → all_sound all ways ≡ true
+    → specs.four_in_a_row machine ≡ false
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → any_holds ways machine human ≡ true
+    → (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+    × ((played : ℕ) × (answer : ℕ)
+      × (specs.on_top ways machine human column ≡ Some played)
+      × (specs.landing (bit_or machine (specs.with_cell human cell)) played ≡ Some answer)
+      × (any_holds all (specs.with_cell machine answer) (specs.with_cell human cell) ≡ true))
+finds_answer _ [] _ _ _ _ _ _ _ _ is = absurd (cc only is)
+finds_answer _ (_ ∷ []) _ _ _ _ _ _ _ _ is = absurd (cc only is)
+finds_answer _ (_ ∷ _ ∷ []) _ _ _ _ _ _ _ _ is = absurd (cc only is)
+finds_answer _ (_ ∷ _ ∷ _ ∷ []) _ _ _ _ _ _ _ _ is = absurd (cc only is)
+finds_answer _ (_ ∷ _ ∷ _ ∷ _ ∷ []) _ _ _ _ _ _ _ _ is = absurd (cc only is)
+finds_answer all (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) machine human column cell inside sounds not_won lands is =
+    let (sound, more) = both (sound_way yours base ups left right) _ sounds in
+    let (has_plain, others) = both (has all yours base ups) _ more in
+    go (specs.holds yours base ups left right machine human) refl is sound has_plain
+      (λ later.
+        finds_answer all ways machine human column cell
+          (λ m h it. inside m h (weaker m h (specs.holds yours base ups left right m h) it))
+          others not_won lands later)
+  where
+    weaker :
+        (m h : ℕ) (it : Bool) → any_holds ways m h ≡ true → cond it true (any_holds ways m h) ≡ true
+    weaker _ _ true _ = refl
+    weaker _ _ false is = is
+    Result : List ℕ → Type 0
+    Result from =
+        (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+        × ((played : ℕ) × (answer : ℕ)
+          × (specs.on_top from machine human column ≡ Some played)
+          × (specs.landing (bit_or machine (specs.with_cell human cell)) played ≡ Some answer)
+          × (any_holds all (specs.with_cell machine answer) (specs.with_cell human cell) ≡ true))
+    go :
+        (it : Bool) → specs.holds yours base ups left right machine human ≡ it
+        → cond it true (any_holds ways machine human) ≡ true
+        → sound_way yours base ups left right ≡ true
+        → has all yours base ups ≡ true
+        → (any_holds ways machine human ≡ true → Result ways)
+        → Result (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways)
+    go true holds _ sound has_plain _ =
+        let (safe, (answer, legal, after)) =
+          answers_well yours base ups left right machine human column cell sound holds not_won lands in
+        (safe, (specs.reply left right column, answer,
+          ap (λ it. cond it (Some (specs.reply left right column)) (specs.on_top ways machine human column)) holds,
+          legal,
+          elim after [
+            inl same ↦
+              inside _ _ (ap (λ it. cond it true
+                  (any_holds ways (specs.with_cell machine answer) (specs.with_cell human cell))) same)
+            | inr plain ↦ has_holds all yours base ups _ _ has_plain plain
+          ]))
+    go false fails found _ _ later =
+        let (safe, (played, answer, plays, legal, after)) = later found in
+        (safe, (played, answer,
+          ap (λ it. cond it (Some (specs.reply left right column)) (specs.on_top ways machine human column)) fails ∙ plays,
+          legal, after))
+
+pub finds_none :
+    (ways : List ℕ) (machine human column : ℕ) → any_holds ways machine human ≡ false
+    → specs.on_top ways machine human column ≡ None
+finds_none [] _ _ _ _ = refl
+finds_none (_ ∷ []) _ _ _ _ = refl
+finds_none (_ ∷ _ ∷ []) _ _ _ _ = refl
+finds_none (_ ∷ _ ∷ _ ∷ []) _ _ _ _ = refl
+finds_none (_ ∷ _ ∷ _ ∷ _ ∷ []) _ _ _ _ = refl
+finds_none (yours ∷ base ∷ ups ∷ left ∷ right ∷ ways) machine human column none =
+    go (specs.holds yours base ups left right machine human) none (finds_none ways machine human column)
+  where
+    go :
+        (it : Bool) → cond it true (any_holds ways machine human) ≡ false
+        → (any_holds ways machine human ≡ false → specs.on_top ways machine human column ≡ None)
+        → cond it (Some (specs.reply left right column)) (specs.on_top ways machine human column) ≡ None
+    go true is _ = absurd (cc only is)
+    go false is later = later is

@@ -1,0 +1,739 @@
+-- Why it is enough, in some positions, to answer each move on top of it.
+from Prim.Native.Nat use suc, zero
+use Rattle.unbeatable.specs as specs
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, eqb, false, inl, inr, leb, length, ltb, not,
+    refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Bits use
+    bit_and-zero, bit_or-zero, digit_laws, eq_of_test_bit-eq, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-two-pow,
+    test_bit_def, test_bit_of_lt-two-pow, test_bit-mul-two-pow, test_bit-two-pow-sub-one, two-pow-pos, zero-test_bit
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One set of cells is in another.
+abbrev pub Within : ℕ → ℕ → Type 0
+Within a b = (i : ℕ) → test_bit a i ≡ true → test_bit b i ≡ true
+
+meets : (a b : ℕ) → Within a b → bit_and a b ≡ a
+meets a b inside = eq_of_test_bit-eq _ _ λ i. rw test_bit-bit_and (grind_qf (inside i))
+
+line_grows : (step a b : ℕ) → Within a b → specs.line step b ≡ false → specs.line step a ≡ false
+line_grows step a b inside none =
+    let all : ℕ → ℕ = λ cells.
+      bit_and (bit_and (bit_and cells (cells / 2 ^ step)) (cells / 2 ^ (2 * step))) (cells / 2 ^ (3 * step)) in
+    let both : (x y : ℕ) → all (bit_and x y) ≡ bit_and (all x) (all y) =
+      λ x y. eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf in
+    let zero_in_b : all b ≡ 0 = grind only none in
+    let zero_in_a : all a ≡ 0 =
+      sym (ap all (meets a b inside)) ∙ both a b ∙ ap (bit_and (all a)) zero_in_b ∙ bit_and-zero (all a) in
+    ap (λ it. not (eqb it 0)) zero_in_a
+
+pub four_grows :
+    (a b : ℕ) → Within a b → specs.four_in_a_row b ≡ false → specs.four_in_a_row a ≡ false
+four_grows a b inside none =
+    let l : (step : ℕ) → specs.line step b ≡ false → specs.line step a ≡ false = λ step. line_grows step a b inside in
+    let (n1, r1) = neither (specs.line 1 b) _ none in
+    let (n7, r7) = neither (specs.line 7 b) _ r1 in
+    let (n6, n8) = neither (specs.line 6 b) _ r7 in
+    either (l 1 n1) (either (l 7 n7) (either (l 6 n6) (l 8 n8)))
+  where
+    neither : (x y : Bool) → (x || y) ≡ false → (x ≡ false) × (y ≡ false)
+    neither false y is = (refl, is)
+    neither true y is = absurd (cc only is)
+    either : {x y : Bool} → x ≡ false → y ≡ false → (x || y) ≡ false
+    either is_x is_y = ap (λ it. it || _) is_x ∙ is_y
+
+-- Where a piece lands.
+abbrev Full : (taken cell : ℕ) → Type 0
+Full taken cell = test_bit taken cell ≡ true
+
+abbrev Empty : (taken cell : ℕ) → Type 0
+Empty taken cell = test_bit taken cell ≡ false
+
+empty_or_full : (taken cell : ℕ) → eqb (taken / 2 ^ cell % 2) 0 ≡ not (test_bit taken cell)
+empty_or_full taken cell = rw test_bit_def grind
+
+pub lands_in :
+    (left cell taken at : ℕ) → specs.lowest_empty left cell taken ≡ Some at
+    → (cell ≤ at) × (at < cell + left) × Empty taken at × ((below : ℕ) → cell ≤ below → below < at → Full taken below)
+lands_in zero _ _ _ is = absurd (cc only is)
+lands_in (suc left) cell taken at is =
+    go (lands_in left (suc cell) taken at) (test_bit taken cell) refl
+      (ap (λ yes. cond yes (Some cell) (specs.lowest_empty left (suc cell) taken)) (sym (empty_or_full taken cell)) ∙ is)
+  where
+    go :
+        (specs.lowest_empty left (suc cell) taken ≡ Some at
+          → (suc cell ≤ at) × (at < suc cell + left) × Empty taken at
+          × ((below : ℕ) → suc cell ≤ below → below < at → Full taken below))
+        → (here : Bool) → test_bit taken cell ≡ here
+        → cond (not (test_bit taken cell)) (Some cell) (specs.lowest_empty left (suc cell) taken) ≡ Some at
+        → (cell ≤ at) × (at < cell + suc left) × Empty taken at
+        × ((below : ℕ) → cell ≤ below → below < at → Full taken below)
+    go _ false here found =
+        let same : cell ≡ at = cc only (here, found) in
+        (omega only same, omega only same, subst (Empty taken) same here,
+          λ below low high. absurd (omega only (same, low, high)))
+    go later true here found =
+        let (low, high, empty, under) = later (cc only (here, found)) in
+        (omega only low, omega only high, empty, λ below from to.
+          let split : (cell ≡ below) ⊎ (suc cell ≤ below) = omega only from in
+          elim split [ inl same ↦ subst (Full taken) same here | inr above ↦ under below above to ])
+
+pub lands_there :
+    (left cell taken at : ℕ) → cell ≤ at → at < cell + left → Empty taken at
+    → ((below : ℕ) → cell ≤ below → below < at → Full taken below)
+    → specs.lowest_empty left cell taken ≡ Some at
+lands_there zero cell taken at low high _ _ = absurd (omega only (low, high))
+lands_there (suc left) cell taken at low high empty under =
+    ap (λ yes. cond yes (Some cell) (specs.lowest_empty left (suc cell) taken)) (empty_or_full taken cell)
+    ∙ go (lands_there left (suc cell) taken at) (let split : (cell ≡ at) ⊎ (suc cell ≤ at) = omega only low in split)
+  where
+    go :
+        (suc cell ≤ at → at < suc cell + left → Empty taken at
+          → ((below : ℕ) → suc cell ≤ below → below < at → Full taken below)
+          → specs.lowest_empty left (suc cell) taken ≡ Some at)
+        → (cell ≡ at) ⊎ (suc cell ≤ at)
+        → cond (not (test_bit taken cell)) (Some cell) (specs.lowest_empty left (suc cell) taken) ≡ Some at
+    go _ (inl same) = cc only (subst (Empty taken) (sym same) empty, same)
+    go there (inr later) =
+        let next = there later (omega only high) empty
+          (λ below from to. under below (omega only from) to) in
+        cc only (under cell (omega only refl) (omega only later), next)
+
+-- What has to hold for each cell, in one of the ways to answer on top. Either it
+-- is yours, and the machine's answer above it is on the board. Or it can't be
+-- the lowest empty cell while you still have a move.
+abbrev pub is_in : (cells cell : ℕ) → Bool
+is_in cells cell = eqb (cells / 2 ^ cell % 2) 1
+
+abbrev pub only_below : (cells start count : ℕ) → Bool
+only_below cells start count = eqb (cells / 2 ^ start % 2 ^ count * 2 ^ start) cells
+
+abbrev pub sound_at : (yours base ups cell : ℕ) → Bool
+sound_at yours base ups cell =
+    cond (is_in yours cell)
+      (ltb (cell % 7) 5 && (not (is_in ups cell) && not (is_in yours (suc cell))))
+      (eqb (cell % 7) 6
+        || (is_in base cell
+          || ((ltb 0 (cell % 7) && is_in yours (cell - 1)) || only_below ups (cell - cell % 7) (cell % 7))))
+
+abbrev pub all_below : ℕ → (ℕ → Bool) → Bool
+all_below zero _ = true
+all_below (suc n) f = f n && all_below n f
+
+abbrev pub sound : (yours base ups : ℕ) → Bool
+sound yours base ups =
+    ltb yours (2 ^ 49) && (eqb (bit_and ups 279258638311359) ups && all_below 49 (sound_at yours base ups))
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b is = (refl, is)
+both false b is = absurd (cc only is)
+
+at_each : (n : ℕ) (f : ℕ → Bool) → all_below n f ≡ true → (i : ℕ) → i < n → f i ≡ true
+at_each zero f _ i less = absurd (omega only less)
+at_each (suc n) f all i less =
+    let (here, rest) = both (f n) _ all in
+    let split : (n ≡ i) ⊎ (i < n) = omega only less in
+    elim split [ inl same ↦ subst (λ it. f it ≡ true) same here | inr below ↦ at_each n f rest i below ]
+
+is_bit : (cells cell : ℕ) → is_in cells cell ≡ test_bit cells cell
+is_bit cells cell = sym (test_bit_def cells cell)
+
+abbrev Yours : (yours base ups cell : ℕ) → Type 0
+Yours yours base ups cell =
+    (test_bit yours cell ≡ true) × (cell % 7 < 5) × (test_bit ups cell ≡ false) × (test_bit yours (suc cell) ≡ false)
+
+abbrev NotYours : (yours base ups cell : ℕ) → Type 0
+NotYours yours base ups cell =
+    (test_bit base cell ≡ true) ⊎ (((0 < cell % 7) × (test_bit yours (cell - 1) ≡ true))
+      ⊎ ((i : ℕ) → test_bit ups i ≡ true → (cell - cell % 7 ≤ i) × (i < cell)))
+
+beneath :
+    (cells start count i : ℕ) → only_below cells start count ≡ true → test_bit cells i ≡ true
+    → (start ≤ i) × (i < start + count)
+beneath cells start count i is has =
+    let same : cells / 2 ^ start % 2 ^ count * 2 ^ start ≡ cells = grind only is in
+    let there : test_bit (cells / 2 ^ start % 2 ^ count * 2 ^ start) i ≡ true = rw same has in
+    let digits : (leb start i && (ltb (i - start) count && test_bit cells (start + (i - start)))) ≡ true =
+      sym (simp digit_laws refl) ∙ there in
+    let (low, rest) = both (leb start i) _ digits in
+    let (high, _) = both (ltb (i - start) count) _ rest in
+    let l : start ≤ i = grind only low in
+    let h : i - start < count = grind only high in
+    (l, omega only (l, h))
+
+cell_kind :
+    (yours base ups cell : ℕ) → sound_at yours base ups cell ≡ true → cell % 7 < 6
+    → Yours yours base ups cell ⊎ NotYours yours base ups cell
+cell_kind yours base ups cell is on_board = go (is_in yours cell) refl is
+  where
+    go :
+        (here : Bool) → is_in yours cell ≡ here
+        → cond here
+            (ltb (cell % 7) 5 && (not (is_in ups cell) && not (is_in yours (suc cell))))
+            (eqb (cell % 7) 6
+              || (is_in base cell
+                || ((ltb 0 (cell % 7) && is_in yours (cell - 1)) || only_below ups (cell - cell % 7) (cell % 7))))
+          ≡ true
+        → Yours yours base ups cell ⊎ NotYours yours base ups cell
+    go true here all =
+        let (low, rest) = both (ltb (cell % 7) 5) _ all in
+        let (no_up, no_next) = both (not (is_in ups cell)) _ rest in
+        inl (sym (is_bit yours cell) ∙ here, grind only low,
+          sym (is_bit ups cell) ∙ grind only no_up, sym (is_bit yours (suc cell)) ∙ grind only no_next)
+    go false here all =
+        let not_six : eqb (cell % 7) 6 ≡ false = grind only on_board in
+        let one = either _ _ (ap (λ it. it || (is_in base cell || ((ltb 0 (cell % 7) && is_in yours (cell - 1)) || only_below ups (cell - cell % 7) (cell % 7)))) (sym not_six) ∙ all) in
+        elim one [
+          inl it ↦ inr (inl (sym (is_bit base cell) ∙ it))
+          | inr rest ↦ elim (either _ _ rest) [
+            inl it ↦
+              let (some, below) = both (ltb 0 (cell % 7)) _ it in
+              inr (inr (inl (grind only some, sym (is_bit yours (cell - 1)) ∙ below)))
+            | inr it ↦ inr (inr (inr λ i has.
+                let (low, high) = beneath ups (cell - cell % 7) (cell % 7) i it has in
+                (low, omega only high)))
+          ]
+        ]
+      where
+        either : (x y : Bool) → (x || y) ≡ true → (x ≡ true) ⊎ (y ≡ true)
+        either true _ _ = inl refl
+        either false _ is = inr is
+
+keeps : (a b : ℕ) → Within a b → specs.four_in_a_row a ≡ true → specs.four_in_a_row b ≡ true
+keeps a b inside has = go (specs.four_in_a_row b) refl
+  where
+    go : (it : Bool) → specs.four_in_a_row b ≡ it → specs.four_in_a_row b ≡ true
+    go true is = is
+    go false is = absurd (cc only (has, four_grows a b inside is))
+
+new_bit : (cells cell i : ℕ) → test_bit (specs.with_cell cells cell) i ≡ (test_bit cells i || eqb i cell)
+new_bit cells cell i = test_bit-bit_or cells (2 ^ cell) i ∙ ap (λ it. test_bit cells i || it) (test_bit-two-pow cell i)
+
+left_over : (cells taken i : ℕ) → test_bit (specs.without cells taken) i ≡ (test_bit cells i && not (test_bit taken i))
+left_over cells taken i = simp digit_laws grind_qf
+
+-- What stays true of all taken cells, and of the cells that you have or can get.
+abbrev Core : (yours base human all : ℕ) → Type 0
+Core yours base human all =
+    ((i : ℕ) → test_bit base i ≡ true → test_bit all i ≡ true)
+    × ((i : ℕ) → test_bit yours i ≡ true → test_bit all i ≡ test_bit all (suc i))
+    × (specs.four_in_a_row (bit_or human (specs.without yours all)) ≡ false)
+
+half_bit : (n i : ℕ) → test_bit (n / 2) i ≡ test_bit n (suc i)
+half_bit n i = simp digit_laws grind_qf
+
+core_of :
+    (yours base human all : ℕ) → eqb (bit_and all base) base ≡ true
+    → eqb (bit_and all yours) (bit_and (all / 2) yours) ≡ true
+    → not (specs.four_in_a_row (bit_or human (specs.without yours all))) ≡ true
+    → Core yours base human all
+core_of yours base human all has_base pairs safe =
+    let same_base : bit_and all base ≡ base = grind only has_base in
+    let same_pairs : bit_and all yours ≡ bit_and (all / 2) yours = grind only pairs in
+    (λ i has. grind only (has, sym (test_bit-bit_and all base i) ∙ ap (λ it. test_bit it i) same_base),
+      λ i has. grind only (has, test_bit-bit_and all yours i, ap (λ it. test_bit it i) same_pairs,
+          test_bit-bit_and (all / 2) yours i, half_bit all i),
+      grind only safe)
+
+of_core :
+    (yours base human all : ℕ) → Core yours base human all
+    → (eqb (bit_and all base) base ≡ true)
+    × (eqb (bit_and all yours) (bit_and (all / 2) yours) ≡ true)
+    × (not (specs.four_in_a_row (bit_or human (specs.without yours all))) ≡ true)
+of_core yours base human all (has_base, pairs, safe) =
+    let same_base : bit_and all base ≡ base =
+      eq_of_test_bit-eq _ _ λ i. rw test_bit-bit_and (grind only (has_base i)) in
+    let same_pairs : bit_and all yours ≡ bit_and (all / 2) yours =
+      eq_of_test_bit-eq _ _ λ i.
+        test_bit-bit_and all yours i
+        ∙ grind only (pairs i, half_bit all i)
+        ∙ sym (test_bit-bit_and (all / 2) yours i) in
+    (grind only same_base, grind only same_pairs, grind only safe)
+
+-- You play a cell that is yours, and the machine plays on top of it.
+core_stays :
+    (yours base human all later cell : ℕ) → Core yours base human all
+    → ((i : ℕ) → test_bit later i ≡ (test_bit all i || (eqb i cell || eqb i (suc cell))))
+    → test_bit all cell ≡ false → test_bit yours cell ≡ true → test_bit yours (suc cell) ≡ false
+    → ((i : ℕ) → test_bit yours i ≡ true → suc i ≢ cell)
+    → (human' : ℕ) → ((i : ℕ) → test_bit human' i ≡ (test_bit human i || eqb i cell))
+    → Core yours base human' later
+core_stays yours base human all later cell (has_base, pairs, safe) bits empty mine no_next apart human' yours_bits =
+    (λ i has. grind only (has_base i has, bits i),
+      λ i has. pair i has (pairs i has) (apart i has) (bits i) (bits (suc i)),
+      four_grows (bit_or human' (specs.without yours later)) (bit_or human (specs.without yours all))
+        (λ i has.
+          let one = test_bit-bit_or human' (specs.without yours later) i in
+          let two = test_bit-bit_or human (specs.without yours all) i in
+          let same : i ≡ cell → test_bit yours i ≡ true = λ is. subst (λ it. test_bit yours it ≡ true) (sym is) mine in
+          let none : i ≡ cell → test_bit all i ≡ false = λ is. subst (λ it. test_bit all it ≡ false) (sym is) empty in
+          grind only (has, one, two, yours_bits i, left_over yours later i, left_over yours all i, bits i, same, none))
+        safe)
+  where
+    pair :
+        (i : ℕ) → test_bit yours i ≡ true → test_bit all i ≡ test_bit all (suc i) → suc i ≢ cell
+        → test_bit later i ≡ (test_bit all i || (eqb i cell || eqb i (suc cell)))
+        → test_bit later (suc i) ≡ (test_bit all (suc i) || (eqb (suc i) cell || eqb (suc i) (suc cell)))
+        → test_bit later i ≡ test_bit later (suc i)
+    pair i has same apart here next =
+        let not_next : i ≢ suc cell = λ is. cc only (subst (λ it. test_bit yours it ≡ true) is has, no_next) in
+        let e1 : eqb i (suc cell) ≡ false = grind only not_next in
+        let e2 : eqb (suc i) cell ≡ false = grind only apart in
+        let e3 : eqb (suc i) (suc cell) ≡ eqb i cell = grind in
+        here ∙ grind only (e1, e2, e3, same) ∙ sym next
+
+-- A piece lands by what is in its column.
+same_lowest :
+    (left cell taken taken' : ℕ)
+    → ((i : ℕ) → cell ≤ i → i < cell + left → test_bit taken i ≡ test_bit taken' i)
+    → specs.lowest_empty left cell taken ≡ specs.lowest_empty left cell taken'
+same_lowest zero _ _ _ _ = refl
+same_lowest (suc left) cell taken taken' same =
+    let here = same cell (omega only refl) (omega only refl) in
+    let yes : eqb (taken / 2 ^ cell % 2) 0 ≡ eqb (taken' / 2 ^ cell % 2) 0 =
+      empty_or_full taken cell ∙ ap not here ∙ sym (empty_or_full taken' cell) in
+    let rest = same_lowest left (suc cell) taken taken' (λ i low high. same i (omega only low) (omega only high)) in
+    ap (λ it. cond it (Some cell) (specs.lowest_empty left (suc cell) taken)) yes
+    ∙ ap (λ it. cond (eqb (taken' / 2 ^ cell % 2) 0) (Some cell) it) rest
+
+pub same_landing :
+    (taken taken' column : ℕ)
+    → ((i : ℕ) → 7 * column ≤ i → i < 7 * column + 6 → test_bit taken i ≡ test_bit taken' i)
+    → specs.landing taken column ≡ specs.landing taken' column
+same_landing taken taken' column same =
+    ap (λ it. cond (ltb column 7) it None) (same_lowest 6 (7 * column) taken taken' same)
+
+abbrev pub Lands : (taken column at : ℕ) → Type 0
+Lands taken column at =
+    (column < 7) × (7 * column ≤ at) × (at < 7 * column + 6) × Empty taken at
+    × ((below : ℕ) → 7 * column ≤ below → below < at → Full taken below)
+
+pub landing_is : (taken column at : ℕ) → specs.landing taken column ≡ Some at → Lands taken column at
+landing_is taken column at is = go (ltb column 7) refl is
+  where
+    go :
+        (on : Bool) → ltb column 7 ≡ on → cond on (specs.lowest_empty 6 (7 * column) taken) None ≡ Some at
+        → Lands taken column at
+    go true on there =
+        let (low, high, empty, under) = lands_in 6 (7 * column) taken at there in
+        (grind only on, low, high, empty, under)
+    go false _ there = absurd (cc only there)
+
+pub is_landing : (taken column at : ℕ) → Lands taken column at → specs.landing taken column ≡ Some at
+is_landing taken column at (on, low, high, empty, under) =
+    let yes : ltb column 7 ≡ true = grind only on in
+    ap (λ it. cond it (specs.lowest_empty 6 (7 * column) taken) None) yes
+    ∙ lands_there 6 (7 * column) taken at low high empty under
+
+-- One way to answer on top, as the program's table lists them.
+abbrev pub sound_way : (yours base ups left right : ℕ) → Bool
+sound_way yours base ups left right =
+    sound yours base ups
+    && ((eqb left 7 && eqb right 7)
+      || (not (eqb left right)
+        && (eqb (bit_and ups (63 * 2 ^ (7 * left))) 0 && eqb (bit_and ups (63 * 2 ^ (7 * right))) 0)))
+
+yours_is :
+    (yours base ups cell : ℕ) → sound yours base ups ≡ true → test_bit yours cell ≡ true
+    → Yours yours base ups cell
+yours_is yours base ups cell is mine =
+    let (small, rest) = both (ltb yours (2 ^ 49)) _ is in
+    let (_, each) = both (eqb (bit_and ups 279258638311359) ups) _ rest in
+    let split : (cell < 49) ⊎ (49 ≤ cell) = omega in
+    elim split [
+      inl low ↦ go (at_each 49 (sound_at yours base ups) each cell low) (is_bit yours cell ∙ mine)
+      | inr high ↦
+        absurd (cc only (mine, test_bit_of_lt-two-pow 49 yours cell (grind only small) high))
+    ]
+  where
+    go : sound_at yours base ups cell ≡ true → is_in yours cell ≡ true → Yours yours base ups cell
+    go all here =
+        let then : (ltb (cell % 7) 5 && (not (is_in ups cell) && not (is_in yours (suc cell)))) ≡ true =
+          sym (ap (λ it. cond it (ltb (cell % 7) 5 && (not (is_in ups cell) && not (is_in yours (suc cell))))
+                (eqb (cell % 7) 6
+                  || (is_in base cell
+                    || ((ltb 0 (cell % 7) && is_in yours (cell - 1)) || only_below ups (cell - cell % 7) (cell % 7))))) here)
+          ∙ all in
+        let (low, rest) = both (ltb (cell % 7) 5) _ then in
+        let (no_up, no_next) = both (not (is_in ups cell)) _ rest in
+        (mine, grind only low, sym (is_bit ups cell) ∙ grind only no_up,
+          sym (is_bit yours (suc cell)) ∙ grind only no_next)
+
+-- If all of `ups` are taken, the machine has won.
+no_ups_left :
+    (ups machine taken : ℕ) → Within ups taken
+    → specs.four_in_a_row (bit_or machine (specs.without ups taken)) ≡ true
+    → specs.four_in_a_row machine ≡ true
+no_ups_left ups machine taken inside wins =
+    let none : specs.without ups taken ≡ 0 =
+      eq_of_test_bit-eq _ _ λ i. grind only (left_over ups taken i, inside i, zero-test_bit i) in
+    ap specs.four_in_a_row (sym (ap (bit_or machine) none ∙ bit_or-zero machine)) ∙ wins
+
+-- A move that isn't in one of the two columns: the machine plays on top of it.
+abbrev Known : (yours base ups machine human a b : ℕ) → Type 0
+Known yours base ups machine human a b =
+    let taken = bit_or machine human in
+    let all = bit_or taken (bit_or a b) in
+    Core yours base (bit_or human a) all × Core yours base (bit_or human b) all
+    × (specs.four_in_a_row (bit_or machine (specs.without ups taken)) ≡ true)
+
+six_of :
+    (a b c d e f : Bool) → (a && (b && (c && (d && (e && f))))) ≡ true
+    → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true) × (f ≡ true)
+six_of a b c d e f is =
+    let (is_a, r1) = both a _ is in
+    let (is_b, r2) = both b _ r1 in
+    let (is_c, r3) = both c _ r2 in
+    let (is_d, r4) = both d _ r3 in
+    let (is_e, is_f) = both e _ r4 in
+    (is_a, is_b, is_c, is_d, is_e, is_f)
+
+known_of :
+    (yours base ups left right machine human : ℕ) → specs.holds yours base ups left right machine human ≡ true
+    → Known yours base ups machine human (specs.piece (specs.landing (bit_or machine human) left))
+        (specs.piece (specs.landing (bit_or machine human) right))
+    × (specs.is_none (specs.piece (specs.landing (bit_or machine human) left))
+      ≡ specs.is_none (specs.piece (specs.landing (bit_or machine human) right)))
+known_of yours base ups left right machine human holds =
+    let taken = bit_or machine human in
+    let a = specs.piece (specs.landing taken left) in
+    let b = specs.piece (specs.landing taken right) in
+    let all = bit_or taken (bit_or a b) in
+    let (has_base, pairs, safe_a, safe_b, wins, alike) =
+      six_of (eqb (bit_and all base) base) (eqb (bit_and all yours) (bit_and (all / 2) yours))
+        (not (specs.four_in_a_row (bit_or (bit_or human a) (specs.without yours all))))
+        (not (specs.four_in_a_row (bit_or (bit_or human b) (specs.without yours all))))
+        (specs.four_in_a_row (bit_or machine (specs.without ups taken)))
+        (eqb (specs.is_none a) (specs.is_none b)) holds in
+    ((core_of yours base (bit_or human a) all has_base pairs safe_a,
+        core_of yours base (bit_or human b) all has_base pairs safe_b, wins), grind only alike)
+
+of_known :
+    (yours base ups left right machine human : ℕ)
+    → Known yours base ups machine human (specs.piece (specs.landing (bit_or machine human) left))
+        (specs.piece (specs.landing (bit_or machine human) right))
+    → specs.is_none (specs.piece (specs.landing (bit_or machine human) left))
+      ≡ specs.is_none (specs.piece (specs.landing (bit_or machine human) right))
+    → specs.holds yours base ups left right machine human ≡ true
+of_known yours base ups left right machine human (core_a, core_b, wins) alike =
+    let taken = bit_or machine human in
+    let a = specs.piece (specs.landing taken left) in
+    let b = specs.piece (specs.landing taken right) in
+    let all = bit_or taken (bit_or a b) in
+    let (has_base, pairs, safe_a) = of_core yours base (bit_or human a) all core_a in
+    let (_, _, safe_b) = of_core yours base (bit_or human b) all core_b in
+    let last : eqb (specs.is_none a) (specs.is_none b) ≡ true = grind only alike in
+    and has_base (and pairs (and safe_a (and safe_b (and wins last))))
+  where
+    and : {x y : Bool} → x ≡ true → y ≡ true → (x && y) ≡ true
+    and is_x is_y = ap (λ it. it && _) is_x ∙ is_y
+
+is_yours :
+    (yours base ups machine human a b column cell : ℕ)
+    → sound yours base ups ≡ true → Known yours base ups machine human a b
+    → specs.four_in_a_row machine ≡ false → Lands (bit_or machine human) column cell
+    → test_bit (bit_or a b) cell ≡ false
+    → Yours yours base ups cell
+is_yours yours base ups machine human a b column cell is (core, _, wins) not_won (on, low, high, empty, under) apart =
+    let (small, rest) = both (ltb yours (2 ^ 49)) _ is in
+    let (_, each) = both (eqb (bit_and ups 279258638311359) ups) _ rest in
+    let taken = bit_or machine human in
+    let all = bit_or taken (bit_or a b) in
+    let grows : (i : ℕ) → test_bit all i ≡ (test_bit taken i || test_bit (bit_or a b) i) =
+      test_bit-bit_or taken (bit_or a b) in
+    let not_all : test_bit all cell ≡ false = grind only (grows cell, empty, apart) in
+    elim (cell_kind yours base ups cell
+          (at_each 49 (sound_at yours base ups) each cell (omega only (on, high))) (omega only (low, high))) [
+      inl it ↦ it
+      | inr (inl on_base) ↦ absurd (cc only (core.0 cell on_base, not_all))
+      | inr (inr (inl (some, below))) ↦
+        let there : test_bit all (cell - 1) ≡ test_bit all (suc (cell - 1)) = core.1 (cell - 1) below in
+        let back : suc (cell - 1) ≡ cell = omega only some in
+        let full : test_bit taken (cell - 1) ≡ true = under (cell - 1) (omega only (some, low, high)) (omega only some) in
+        absurd (cc only (there ∙ ap (test_bit all) back, not_all,
+            grows (cell - 1) ∙ ap (λ it. it || test_bit (bit_or a b) (cell - 1)) full))
+      | inr (inr (inr all_under)) ↦
+        absurd (cc only (not_won,
+            no_ups_left ups machine taken
+              (λ i has. let (from, to) = all_under i has in under i (omega only (from, low, high)) to) wins))
+    ]
+
+-- The machine's answer on top of a move of yours.
+plays_on_top :
+    (yours base ups left right machine human column cell : ℕ)
+    → sound yours base ups ≡ true
+    → specs.holds yours base ups left right machine human ≡ true
+    → specs.four_in_a_row machine ≡ false
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → column ≢ left → column ≢ right
+    → (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+    × (specs.landing (bit_or machine (specs.with_cell human cell)) column ≡ Some (suc cell))
+    × (specs.holds yours base ups left right (specs.with_cell machine (suc cell)) (specs.with_cell human cell) ≡ true)
+plays_on_top yours base ups left right machine human column cell is holds not_won lands not_left not_right =
+    let taken = bit_or machine human in
+    let a = specs.piece (specs.landing taken left) in
+    let b = specs.piece (specs.landing taken right) in
+    let all = bit_or taken (bit_or a b) in
+    let machine' = specs.with_cell machine (suc cell) in
+    let human' = specs.with_cell human cell in
+    let taken' = bit_or machine' human' in
+    let (known, alike) = known_of yours base ups left right machine human holds in
+    let (core_a, core_b, wins) = known in
+    let at = landing_is taken column cell lands in
+    let (on, low, high, empty, under) = at in
+    let not_a : test_bit a cell ≡ false = elsewhere taken left column cell not_left at in
+    let not_b : test_bit b cell ≡ false = elsewhere taken right column cell not_right at in
+    let apart : test_bit (bit_or a b) cell ≡ false = grind only (test_bit-bit_or a b cell, not_a, not_b) in
+    let (mine, room, no_up, no_next) =
+      is_yours yours base ups machine human a b column cell is known not_won at apart in
+    let not_all : test_bit all cell ≡ false = grind only (test_bit-bit_or taken (bit_or a b) cell, empty, apart) in
+    let bits : (i : ℕ) → test_bit taken' i ≡ (test_bit taken i || (eqb i cell || eqb i (suc cell))) =
+      λ i. test_bit-bit_or machine' human' i
+        ∙ grind only (new_bit machine (suc cell) i, new_bit human cell i, test_bit-bit_or machine human i) in
+    let same : (other : ℕ) → column ≢ other → specs.landing taken' other ≡ specs.landing taken other =
+      λ other not_same. same_landing taken' taken other
+        (λ i from to.
+          let e1 : i ≢ cell = far column other cell i low high from to not_same in
+          let e2 : i ≢ suc cell = far column other (suc cell) i (omega only low) (omega only (low, high, room)) from to not_same in
+          bits i ∙ grind only (e1, e2)) in
+    let a' = specs.piece (specs.landing taken' left) in
+    let b' = specs.piece (specs.landing taken' right) in
+    let same_a : a' ≡ a = ap specs.piece (same left not_left) in
+    let same_b : b' ≡ b = ap specs.piece (same right not_right) in
+    let all_bits : (i : ℕ) → test_bit (bit_or taken' (bit_or a b)) i ≡ (test_bit all i || (eqb i cell || eqb i (suc cell))) =
+      λ i. test_bit-bit_or taken' (bit_or a b) i ∙ grind only (bits i, test_bit-bit_or taken (bit_or a b) i) in
+    let next_to : (i : ℕ) → test_bit yours i ≡ true → suc i ≢ cell =
+      λ i has same. cc only (mine, (yours_is yours base ups i is has).3, ap (test_bit yours) same) in
+    let grown : (c i : ℕ) → test_bit (bit_or human' c) i ≡ (test_bit (bit_or human c) i || eqb i cell) =
+      λ c i. test_bit-bit_or human' c i ∙ grind only (new_bit human cell i, test_bit-bit_or human c i) in
+    let stays : (c : ℕ) → Core yours base (bit_or human c) all → Core yours base (bit_or human' c) (bit_or taken' (bit_or a b)) = λ c core. core_stays yours base (bit_or human c) all (bit_or taken' (bit_or a b)) cell core
+      all_bits not_all mine no_next next_to (bit_or human' c) (grown c) in
+    let wins' : specs.four_in_a_row (bit_or machine' (specs.without ups taken')) ≡ true =
+      keeps (bit_or machine (specs.without ups taken)) (bit_or machine' (specs.without ups taken'))
+        (λ i has.
+          let none : i ≡ cell → test_bit ups i ≡ false = λ is. subst (λ it. test_bit ups it ≡ false) (sym is) no_up in
+          grind only (has, test_bit-bit_or machine' (specs.without ups taken') i,
+            test_bit-bit_or machine (specs.without ups taken) i, new_bit machine (suc cell) i,
+            left_over ups taken' i, left_over ups taken i, bits i, none))
+        wins in
+    let known' : Known yours base ups machine' human' a' b' =
+      subst (λ it. Known yours base ups machine' human' it b') (sym same_a)
+        (subst (λ it. Known yours base ups machine' human' a it) (sym same_b)
+          (stays a core_a, stays b core_b, wins')) in
+    let alike' : specs.is_none a' ≡ specs.is_none b' =
+      ap (λ it. specs.is_none it) same_a ∙ alike ∙ sym (ap (λ it. specs.is_none it) same_b) in
+    let after_you : (i : ℕ) → test_bit (bit_or machine human') i ≡ (test_bit taken i || eqb i cell) =
+      λ i. test_bit-bit_or machine human' i ∙ grind only (new_bit human cell i, test_bit-bit_or machine human i) in
+    let above : test_bit taken (suc cell) ≡ false =
+      let pair = core_a.1 cell mine in
+      grind only (pair, not_all, test_bit-bit_or taken (bit_or a b) (suc cell)) in
+    (four_grows human' (bit_or (bit_or human a) (specs.without yours all))
+        (λ i has.
+          let here : i ≡ cell → (test_bit yours i ≡ true) × (test_bit all i ≡ false) =
+            λ is. (subst (λ it. test_bit yours it ≡ true) (sym is) mine, subst (λ it. test_bit all it ≡ false) (sym is) not_all) in
+          covers human a (specs.without yours all) cell i has
+            (λ is. let (x, y) = here is in left_over yours all i ∙ grind only (x, y)))
+        core_a.2,
+      is_landing (bit_or machine human') column (suc cell)
+        (on, omega only low, omega only (low, high, room), after_you (suc cell) ∙ grind only (above, next_differs cell),
+          λ below from to. after_you below
+            ∙ up_to taken cell below (under below from) to),
+      of_known yours base ups left right machine' human' known' alike')
+  where
+    elsewhere :
+        (taken other column cell : ℕ) → column ≢ other → Lands taken column cell
+        → test_bit (specs.piece (specs.landing taken other)) cell ≡ false
+    elsewhere taken other column cell not_same (_, low, high, _, _) = go (specs.landing taken other) refl
+      where
+        go : (it : Option ℕ) → specs.landing taken other ≡ it → test_bit (specs.piece it) cell ≡ false
+        go None _ = zero-test_bit cell
+        go (Some there) is =
+            let (_, from, to, _, _) = landing_is taken other there is in
+            let not_there : cell ≢ there = omega only (low, high, from, to, not_same) in
+            test_bit-two-pow there cell ∙ grind only not_there
+    far :
+        (column other cell i : ℕ) → 7 * column ≤ cell → cell < 7 * column + 6
+        → 7 * other ≤ i → i < 7 * other + 6 → column ≢ other → i ≢ cell
+    far column other cell i a b c d not_same = omega only (a, b, c, d, not_same)
+    next_differs : (cell : ℕ) → eqb (suc cell) cell ≡ false
+    next_differs cell = let no : suc cell ≢ cell = omega in grind only no
+    covers :
+        (human a rest cell i : ℕ) → test_bit (specs.with_cell human cell) i ≡ true
+        → (i ≡ cell → test_bit rest i ≡ true) → test_bit (bit_or (bit_or human a) rest) i ≡ true
+    covers human a rest cell i has here =
+        grind only (has, new_bit human cell i, test_bit-bit_or (bit_or human a) rest i, test_bit-bit_or human a i, here)
+    up_to :
+        (taken cell below : ℕ) → (below < cell → test_bit taken below ≡ true) → below < suc cell
+        → (test_bit taken below || eqb below cell) ≡ true
+    up_to taken cell below full to =
+        let split : (below < cell) ⊎ (below ≡ cell) = omega only to in
+        elim split [ inl less ↦ grind only (full less) | inr is ↦ grind only is ]
+
+-- You play the lowest empty cell of one of the two columns: the machine plays
+-- the other's, and from then on it answers every move on top.
+not_up :
+    (ups column cell : ℕ) → eqb (bit_and ups (63 * 2 ^ (7 * column))) 0 ≡ true
+    → 7 * column ≤ cell → cell < 7 * column + 6 → test_bit ups cell ≡ false
+not_up ups column cell none low high =
+    let zero_is : bit_and ups (63 * 2 ^ (7 * column)) ≡ 0 = grind only none in
+    let mask : test_bit (63 * 2 ^ (7 * column)) cell ≡ true =
+      test_bit-mul-two-pow (7 * column) 63 cell
+      ∙ grind only (six (cell - 7 * column) (omega only (low, high)), low) in
+    grind only (test_bit-bit_and ups (63 * 2 ^ (7 * column)) cell, mask,
+      ap (λ it. test_bit it cell) zero_is, zero-test_bit cell)
+  where
+    six : (i : ℕ) → i < 6 → test_bit 63 i ≡ true
+    six i low = test_bit-two-pow-sub-one 6 i ∙ grind only low
+
+plays_partner :
+    (yours base ups machine human all column other cell answer : ℕ)
+    → Core yours base (specs.with_cell human cell) all
+    → ((i : ℕ) → test_bit all i ≡ (test_bit (bit_or machine human) i || (eqb i cell || eqb i answer)))
+    → specs.four_in_a_row (bit_or machine (specs.without ups (bit_or machine human))) ≡ true
+    → test_bit ups cell ≡ false
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → specs.landing (bit_or machine human) other ≡ Some answer
+    → column ≢ other
+    → (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+    × (specs.landing (bit_or machine (specs.with_cell human cell)) other ≡ Some answer)
+    × (specs.holds yours base ups 7 7 (specs.with_cell machine answer) (specs.with_cell human cell) ≡ true)
+plays_partner yours base ups machine human all column other cell answer core all_bits wins no_up lands lands_other apart =
+    let taken = bit_or machine human in
+    let machine' = specs.with_cell machine answer in
+    let human' = specs.with_cell human cell in
+    let taken' = bit_or machine' human' in
+    let (_, low, high, _, _) = landing_is taken column cell lands in
+    let bits : (i : ℕ) → test_bit taken' i ≡ (test_bit taken i || (eqb i cell || eqb i answer)) =
+      λ i. test_bit-bit_or machine' human' i
+        ∙ grind only (new_bit machine answer i, new_bit human cell i, test_bit-bit_or machine human i) in
+    let is_all : all ≡ taken' = eq_of_test_bit-eq _ _ λ i. all_bits i ∙ sym (bits i) in
+    let nothing : bit_or taken' (bit_or 0 0) ≡ taken' = bit_or-zero taken' in
+    let core' : Core yours base (bit_or human' 0) (bit_or taken' (bit_or 0 0)) =
+      subst (λ it. Core yours base it (bit_or taken' (bit_or 0 0))) (sym (bit_or-zero human'))
+        (subst (Core yours base human') (is_all ∙ sym nothing) core) in
+    let wins' : specs.four_in_a_row (bit_or machine' (specs.without ups taken')) ≡ true =
+      keeps (bit_or machine (specs.without ups taken)) (bit_or machine' (specs.without ups taken'))
+        (λ i has.
+          let none : i ≡ cell → test_bit ups i ≡ false = λ is. subst (λ it. test_bit ups it ≡ false) (sym is) no_up in
+          grind only (has, test_bit-bit_or machine' (specs.without ups taken') i,
+            test_bit-bit_or machine (specs.without ups taken) i, new_bit machine answer i,
+            left_over ups taken' i, left_over ups taken i, bits i, none))
+        wins in
+    (four_grows human' (bit_or human' (specs.without yours all))
+        (λ i has. grind only (has, test_bit-bit_or human' (specs.without yours all) i)) core.2,
+      same_landing (bit_or machine human') taken other
+        (λ i from to.
+          let not_same : i ≢ cell = omega only (low, high, from, to, apart) in
+          test_bit-bit_or machine human' i
+          ∙ grind only (not_same, new_bit human cell i, test_bit-bit_or machine human i))
+      ∙ lands_other,
+      of_known yours base ups 7 7 machine' human' (core', core', wins') refl)
+
+-- WHAT IS PROVED: in a position where one of the ways applies, each move of
+-- yours leaves you without four in a row, the machine's answer is legal, and
+-- then a way applies again. It is the same one, or the one without the pair.
+pub answers_well :
+    (yours base ups left right machine human column cell : ℕ)
+    → sound_way yours base ups left right ≡ true
+    → specs.holds yours base ups left right machine human ≡ true
+    → specs.four_in_a_row machine ≡ false
+    → specs.landing (bit_or machine human) column ≡ Some cell
+    → (specs.four_in_a_row (specs.with_cell human cell) ≡ false)
+    × ((answer : ℕ)
+      × (specs.landing (bit_or machine (specs.with_cell human cell)) (specs.reply left right column) ≡ Some answer)
+      × ((specs.holds yours base ups left right (specs.with_cell machine answer) (specs.with_cell human cell) ≡ true)
+        ⊎ (specs.holds yours base ups 7 7 (specs.with_cell machine answer) (specs.with_cell human cell) ≡ true)))
+answers_well yours base ups left right machine human column cell is holds not_won lands =
+    let (is_sound, pair_ok) = both (sound yours base ups) _ is in
+    let taken = bit_or machine human in
+    let (known, alike) = known_of yours base ups left right machine human holds in
+    let on_left : (column ≡ left) ⊎ (column ≢ left) = omega in
+    let on_right : (column ≡ right) ⊎ (column ≢ right) = omega in
+    elim on_left [
+      inl at_left ↦
+        let first : specs.landing taken left ≡ Some cell = subst (λ it. specs.landing taken it ≡ Some cell) at_left lands in
+        let (answer, second) = partner (specs.landing taken left) (specs.landing taken right) cell first alike in
+        let (apart, no_up, _) = pair_facts taken left right cell answer first second pair_ok in
+        let (core_a, _, wins) = known in
+        let is_a : specs.piece (specs.landing taken left) ≡ 2 ^ cell = ap specs.piece first in
+        let is_b : specs.piece (specs.landing taken right) ≡ 2 ^ answer = ap specs.piece second in
+        let core : Core yours base (specs.with_cell human cell) (bit_or taken (bit_or (2 ^ cell) (2 ^ answer))) =
+          subst (λ a. Core yours base (bit_or human a) (bit_or taken (bit_or a (2 ^ answer)))) is_a
+            (subst (λ b. Core yours base (bit_or human (specs.piece (specs.landing taken left)))
+                (bit_or taken (bit_or (specs.piece (specs.landing taken left)) b))) is_b core_a) in
+        let (safe, legal, after) =
+          plays_partner yours base ups machine human (bit_or taken (bit_or (2 ^ cell) (2 ^ answer))) left right cell answer
+            core (two_bits taken cell answer) wins no_up first second apart in
+        let replies : specs.reply left right column ≡ right =
+          let yes : eqb column left ≡ true = grind only at_left in
+          ap (λ it. cond it right (cond (eqb column right) left column)) yes in
+        (safe, (answer, ap (specs.landing (bit_or machine (specs.with_cell human cell))) replies ∙ legal, inr after))
+      | inr not_left ↦ elim on_right [
+        inl at_right ↦
+          let first : specs.landing taken right ≡ Some cell = subst (λ it. specs.landing taken it ≡ Some cell) at_right lands in
+          let (answer, second) = partner (specs.landing taken right) (specs.landing taken left) cell first (sym alike) in
+          let (apart, _, no_up) = pair_facts taken left right answer cell second first pair_ok in
+          let (_, core_b, wins) = known in
+          let is_a : specs.piece (specs.landing taken left) ≡ 2 ^ answer = ap specs.piece second in
+          let is_b : specs.piece (specs.landing taken right) ≡ 2 ^ cell = ap specs.piece first in
+          let core : Core yours base (specs.with_cell human cell) (bit_or taken (bit_or (2 ^ answer) (2 ^ cell))) =
+            subst (λ b. Core yours base (bit_or human b) (bit_or taken (bit_or (2 ^ answer) b))) is_b
+              (subst (λ a. Core yours base (bit_or human (specs.piece (specs.landing taken right)))
+                  (bit_or taken (bit_or a (specs.piece (specs.landing taken right))))) is_a core_b) in
+          let (safe, legal, after) =
+            plays_partner yours base ups machine human (bit_or taken (bit_or (2 ^ answer) (2 ^ cell))) right left cell answer
+              core (λ i. two_bits taken answer cell i ∙ grind) wins no_up first second (λ same. apart (sym same)) in
+          let replies : specs.reply left right column ≡ left =
+            let no : eqb column left ≡ false = grind only not_left in
+            let yes : eqb column right ≡ true = grind only at_right in
+            ap (λ it. cond it right (cond (eqb column right) left column)) no ∙ ap (λ it. cond it left column) yes in
+          (safe, (answer, ap (specs.landing (bit_or machine (specs.with_cell human cell))) replies ∙ legal, inr after))
+        | inr not_right ↦
+          let (safe, legal, after) =
+            plays_on_top yours base ups left right machine human column cell is_sound holds not_won lands not_left not_right in
+          let replies : specs.reply left right column ≡ column =
+            let no : eqb column left ≡ false = grind only not_left in
+            let no' : eqb column right ≡ false = grind only not_right in
+            ap (λ it. cond it right (cond (eqb column right) left column)) no ∙ ap (λ it. cond it left column) no' in
+          (safe, (suc cell, ap (specs.landing (bit_or machine (specs.with_cell human cell))) replies ∙ legal, inl after))
+      ]
+    ]
+  where
+    two_bits :
+        (taken cell answer i : ℕ)
+        → test_bit (bit_or taken (bit_or (2 ^ cell) (2 ^ answer))) i ≡ (test_bit taken i || (eqb i cell || eqb i answer))
+    two_bits taken cell answer i =
+        test_bit-bit_or taken (bit_or (2 ^ cell) (2 ^ answer)) i
+        ∙ ap (λ it. test_bit taken i || it)
+          (test_bit-bit_or (2 ^ cell) (2 ^ answer) i
+            ∙ grind only (test_bit-two-pow cell i, test_bit-two-pow answer i))
+    partner :
+        (a b : Option ℕ) (cell : ℕ) → a ≡ Some cell
+        → specs.is_none (specs.piece a) ≡ specs.is_none (specs.piece b)
+        → (answer : ℕ) × (b ≡ Some answer)
+    partner a (Some answer) cell _ _ = (answer, refl)
+    partner a None cell is alike =
+        let some : specs.is_none (2 ^ cell) ≡ 1 = ap (λ it. specs.is_none (specs.piece it)) (sym is) ∙ alike in
+        absurd (nonzero cell some)
+      where
+        nonzero : (cell : ℕ) → specs.is_none (2 ^ cell) ≢ 1
+        nonzero cell is =
+            let some : 2 ^ cell ≢ 0 = λ none. omega only (none, two-pow-pos cell) in
+            let no : eqb (2 ^ cell) 0 ≡ false = grind only some in
+            let zero_is : specs.is_none (2 ^ cell) ≡ 0 = ap (λ it. cond it 1 0) no in
+            omega only (is, zero_is)
+    pair_facts :
+        (taken left right a b : ℕ) → specs.landing taken left ≡ Some a → specs.landing taken right ≡ Some b
+        → ((eqb left 7 && eqb right 7)
+          || (not (eqb left right)
+            && (eqb (bit_and ups (63 * 2 ^ (7 * left))) 0 && eqb (bit_and ups (63 * 2 ^ (7 * right))) 0))) ≡ true
+        → (left ≢ right) × (test_bit ups a ≡ false) × (test_bit ups b ≡ false)
+    pair_facts taken left right a b is_a is_b ok =
+        let (on, low, high, _, _) = landing_is taken left a is_a in
+        let (_, low', high', _, _) = landing_is taken right b is_b in
+        let no : eqb left 7 ≡ false = grind only on in
+        let rest = sym (ap (λ it. (it && eqb right 7) || (not (eqb left right)
+            && (eqb (bit_and ups (63 * 2 ^ (7 * left))) 0 && eqb (bit_and ups (63 * 2 ^ (7 * right))) 0))) no) ∙ ok in
+        let (apart, others) = both (not (eqb left right)) _ rest in
+        let (none, none') = both (eqb (bit_and ups (63 * 2 ^ (7 * left))) 0) _ others in
+        (grind only apart, not_up ups left a none low high, not_up ups right b none' low' high')

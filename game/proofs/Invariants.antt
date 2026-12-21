@@ -1,0 +1,96 @@
+-- What stays true on each turn of the program's loops.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, ℕ
+from RattleGenerated.Prelude use [], drop, length, true, ◌-◌, ◌+◌, ◌++◌, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.unbeatable.crate.given use 
+    beats_all-given, finishing-given, landing-given, look_up-given, look_up_any-given, on_top-given, play-given,
+    pressing-given, print-given
+use Rattle.unbeatable.specs as specs
+
+abbrev pub landing {𝓁} : landing-given {𝓁, _}
+landing = record {
+  loop-left = λ now.
+      (now.column < 7) × (now.cell + now.left ≡ 7 * now.column + 6)
+      × (specs.lowest_empty now.left now.cell now.taken ≡ specs.landing now.taken now.column);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub finishing {𝓁} : finishing-given {𝓁, _}
+finishing = record {
+  loop-left = λ now.
+      (now.column + now.left ≡ 7)
+      × (specs.finishing now.left now.column now.cells now.taken ≡ specs.finishing 7 0 now.cells now.taken);
+  loop-left-measure = λ now. now.left;
+}
+
+-- `forced` calls `pressing` for one threat less, and so on down to `forced`.
+abbrev pub forced-size : (depth machine human : ℕ) → ℕ
+forced-size depth _ _ = 5 * depth
+
+abbrev pub beats-size : (depth machine human column : ℕ) → ℕ
+beats-size depth _ _ _ = 5 * depth + 1
+
+abbrev pub beats_all-size : (depth machine human : ℕ) → ℕ
+beats_all-size depth _ _ = 5 * depth + 2
+
+abbrev pub presses-size : (depth machine human column : ℕ) → ℕ
+presses-size depth _ _ _ = 5 * depth + 3
+
+abbrev pub pressing-size : (depth machine human : ℕ) → ℕ
+pressing-size depth _ _ = 5 * depth + 4
+
+abbrev pub pressing {𝓁} : pressing-given {𝓁, _}
+pressing = record {
+  loop-left = λ now.
+      (now.column + now.left ≡ 7)
+      × (specs.pressing (specs.can_force now.depth) now.left now.column now.machine now.human
+        ≡ specs.pressing (specs.can_force now.depth) 7 0 now.machine now.human);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub beats_all {𝓁} : beats_all-given {𝓁, _}
+beats_all = record {
+  loop-left = λ now.
+      (now.column + now.left ≡ 7)
+      × (specs.beats_all (specs.can_force now.depth) now.left now.column now.machine now.human
+        ≡ specs.beats_all (specs.can_force now.depth) 7 0 now.machine now.human);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub on_top {𝓁} : on_top-given {𝓁, _}
+on_top = record {
+  loop-rest = λ now.
+      specs.on_top now.rest.now now.machine now.human now.column
+        ≡ specs.on_top now.ways.now now.machine now.human now.column;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub look_up {𝓁} : look_up-given {𝓁, _}
+look_up = record {
+  loop-rest = λ now.
+      ((low : ℕ) × (specs.in_order low now.rest.now ≡ true))
+      × (specs.look_up now.rest.now now.position ≡ specs.look_up now.table.now now.position);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub look_up_any {𝓁} : look_up_any-given {𝓁, _}
+look_up_any = record {
+  loop-index = λ now.
+      (now.index ≤ length specs.tables)
+      × (specs.look_up_any (drop now.index specs.tables) now.position
+        ≡ specs.look_up_any specs.tables now.position);
+  loop-index-measure = λ now. length specs.tables - now.index;
+}
+
+abbrev pub play {𝓁} : play-given {𝓁, _}
+play = record {
+  loop-digit = λ now.
+      (specs.outcome specs.strategy now.machine now.human now.digit-iterator
+        ≡ specs.outcome specs.strategy specs.opening 0 now.moves.now)
+      × (now.text.old ++ specs.answers specs.strategy now.machine now.human now.digit-iterator
+        ≡ now.args.text.old ++ specs.answers specs.strategy specs.opening 0 now.moves.now);
+}
+
+abbrev pub print {𝓁} : print-given {𝓁, _}
+print = record { loop-bytes = λ now. specs.Behind now.args.text.now now.io.now now.bytes.now }

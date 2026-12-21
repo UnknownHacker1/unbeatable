@@ -1,0 +1,244 @@
+-- The table once more, as a search tree. That makes it fast to look up, and
+-- each entry has its whole board with it.
+from Prim.Native.Nat use suc, zero
+from Rattle.unbeatable.crate.proofs.Ways use nth_holds
+use Rattle.unbeatable.specs as specs
+from Rattle.unbeatable.types use ways-WAYS
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌,
+    ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.unbeatable.crate.proofs.OnTop use both
+from Rattle.unbeatable.crate.proofs.Search use skips
+from Rattle.unbeatable.crate.proofs.Threats use first_of_both
+from std.List use ◌++◌
+from std.Path use ap, sym, ◌∙◌
+
+-- `board` is the machine's cells times 2 ^ 49, plus yours. `hint` tells why the
+-- machine's move is good, on this board and in the mirror.
+pub data Tree : Type 0 where
+  o : Tree
+  n : (left : Tree) (entry board hint : ℕ) (right : Tree) → Tree
+
+pub data Found : Type 0 where
+  nothing : Found
+  found : (entry board : ℕ) → Found
+
+abbrev pub seek : Tree → ℕ → Found
+seek o _ = nothing
+seek (n left entry board _ right) key =
+    cond (eqb (entry / 8) key) (found entry board) (cond (ltb key (entry / 8)) (seek left key) (seek right key))
+
+abbrev pub is_same : (machine human : ℕ) → Found → Bool
+is_same _ _ nothing = false
+is_same machine human (found _ board) =
+    eqb machine (board / 2 ^ 49) && eqb human (board % 2 ^ 49)
+
+abbrev pub is_mirrored : (machine human : ℕ) → Found → Bool
+is_mirrored _ _ nothing = false
+is_mirrored machine human (found _ board) =
+    eqb machine (specs.flip (board / 2 ^ 49)) && eqb human (specs.flip (board % 2 ^ 49))
+
+-- Is this board, with the machine to move, in the tree?
+abbrev pub is_listed : Tree → (machine human : ℕ) → Bool
+is_listed tree machine human =
+    let here = specs.position_of machine human in
+    let there = specs.position_of (specs.flip machine) (specs.flip human) in
+    cond (leb here there) (is_same machine human (seek tree here)) (is_mirrored machine human (seek tree there))
+
+-- WHY A MOVE IS GOOD
+--
+-- After it, either one of the ways to answer on top applies, or each reply leads
+-- to a board that is in the tree too, or where the machine can win by threats.
+abbrev pub good : Tree → (machine human : ℕ) → Bool
+good tree machine human = is_listed tree machine human || specs.can_force 3 machine human
+
+abbrev pub is_safe : Tree → (hint machine human : ℕ) → Bool
+is_safe tree zero machine human = specs.beats_all (good tree) 7 0 machine human
+is_safe _ (suc way) machine human = nth_holds ways-WAYS way machine human
+
+abbrev pub plays_well : Tree → (machine human column hint : ℕ) → Bool
+plays_well tree machine human column hint =
+    elim (specs.landing (bit_or machine human) column) [
+      None ↦ false
+      | Some cell ↦ is_safe tree hint (specs.with_cell machine cell) human
+    ]
+
+abbrev pub is_right : Tree → (entry board hint : ℕ) → Bool
+is_right tree entry board hint =
+    let machine = board / 2 ^ 49 in
+    let human = board % 2 ^ 49 in
+    plays_well tree machine human (entry % 8) (hint / 256)
+    && plays_well tree (specs.flip machine) (specs.flip human) (specs.flip_column (entry % 8)) (hint % 256)
+
+abbrev pub all_right : (tree part : Tree) → Bool
+all_right _ o = true
+all_right tree (n left entry board hint right) =
+    cond (is_right tree entry board hint) (cond (all_right tree left) (all_right tree right) false) false
+
+-- WHAT THE CHECK TELLS
+
+pub node_right :
+    (tree left right : Tree) (entry board hint : ℕ) → is_right tree entry board hint ≡ true
+    → all_right tree left ≡ true → all_right tree right ≡ true
+    → all_right tree (n left entry board hint right) ≡ true
+node_right tree left right entry board hint here on_left on_right =
+    ap (λ it. cond it (cond (all_right tree left) (all_right tree right) false) false) here
+    ∙ ap (λ it. cond it (all_right tree right) false) on_left ∙ on_right
+
+-- What is found in a tree that was checked is right.
+pub found_right :
+    (tree part : Tree) (key entry board : ℕ) → all_right tree part ≡ true → seek part key ≡ found entry board
+    → (hint : ℕ) × (is_right tree entry board hint ≡ true)
+found_right _ o _ _ _ _ is = absurd (cc only is)
+found_right tree (n left entry' board' hint' right) key entry board checked is =
+    let (here, sides) = first_of_both (is_right tree entry' board' hint') _ checked in
+    let (on_left, on_right) = first_of_both (all_right tree left) _ sides in
+    go (eqb (entry' / 8) key) (ltb key (entry' / 8)) here is
+      (found_right tree left key entry board on_left) (found_right tree right key entry board on_right)
+  where
+    go :
+        (same less : Bool) → is_right tree entry' board' hint' ≡ true
+        → cond same (found entry' board') (cond less (seek left key) (seek right key)) ≡ found entry board
+        → (seek left key ≡ found entry board → (hint : ℕ) × (is_right tree entry board hint ≡ true))
+        → (seek right key ≡ found entry board → (hint : ℕ) × (is_right tree entry board hint ≡ true))
+        → (hint : ℕ) × (is_right tree entry board hint ≡ true)
+    go true _ here is _ _ =
+        let same_entry : entry' ≡ entry = cc only is in
+        let same_board : board' ≡ board = cc only is in
+        (hint', ap (λ it. is_right tree it board hint') (sym same_entry)
+          ∙ ap (λ it. is_right tree entry' it hint') (sym same_board) ∙ here)
+    go false true _ is on_left _ = on_left is
+    go false false _ is _ on_right = on_right is
+
+-- THE TREE AND THE TABLE
+
+-- The entries in order, and then some more.
+abbrev pub listed : Tree → List ℕ → List ℕ
+listed o more = more
+listed (n left entry _ _ right) more = listed left (entry ∷ listed right more)
+
+-- All positions are at least `low` and below `high`, in order.
+abbrev pub ordered : (low high : ℕ) → Tree → Bool
+ordered _ _ o = true
+ordered low high (n left entry _ _ right) =
+    leb low (entry / 8) && (ltb (entry / 8) high
+      && (ordered low (entry / 8) left && ordered (suc (entry / 8)) high right))
+
+parts :
+    (low high : ℕ) (left : Tree) (entry board hint : ℕ) (right : Tree)
+    → ordered low high (n left entry board hint right) ≡ true
+    → (low ≤ entry / 8) × (entry / 8 < high) × (ordered low (entry / 8) left ≡ true)
+    × (ordered (suc (entry / 8)) high right ≡ true)
+parts low high left entry _ _ right is =
+    let (is_low, rest) = both (leb low (entry / 8)) _ is in
+    let (is_high, sides) = both (ltb (entry / 8) high) _ rest in
+    let (on_left, on_right) = both (ordered low (entry / 8) left) _ sides in
+    (grind only is_low, grind only is_high, on_left, on_right)
+
+absent :
+    (tree : Tree) (low high key : ℕ) (more : List ℕ) → ordered low high tree ≡ true
+    → (key < low) ⊎ (high ≤ key)
+    → specs.look_up (listed tree more) key ≡ specs.look_up more key
+absent o _ _ _ _ _ _ = refl
+absent (n left entry board hint right) low high key more is outside =
+    let (is_low, is_high, on_left, on_right) = parts low high left entry board hint right is in
+    let left_out : (key < low) ⊎ (entry / 8 ≤ key) = elim outside [ inl a ↦ inl a | inr b ↦ inr (omega only (is_high, b)) ] in
+    let right_out : (key < suc (entry / 8)) ⊎ (high ≤ key) =
+      elim outside [ inl a ↦ inl (omega only (is_low, a)) | inr b ↦ inr b ] in
+    let other : entry / 8 ≢ key = elim outside [ inl a ↦ omega only (is_low, a) | inr b ↦ omega only (is_high, b) ] in
+    absent left low (entry / 8) key (entry ∷ listed right more) on_left left_out
+    ∙ skips entry key (listed right more) other
+    ∙ absent right (suc (entry / 8)) high key more on_right right_out
+
+pub finds :
+    (tree : Tree) (low high key entry board : ℕ) (more : List ℕ) → ordered low high tree ≡ true
+    → seek tree key ≡ found entry board
+    → specs.look_up (listed tree more) key ≡ entry % 8
+finds o _ _ _ _ _ _ _ is = absurd (cc only is)
+finds (n left entry' board' hint' right) low high key entry board more is there =
+    let (is_low, is_high, on_left, on_right) = parts low high left entry' board' hint' right is in
+    let here = entry' / 8 in
+    let rest = entry' ∷ listed right more in
+    let cases : (key < here) ⊎ ((here ≡ key) ⊎ (here < key)) =
+      elim (let split : (key < here) ⊎ (here ≤ key) = omega in split) [
+        inl a ↦ inl a
+        | inr b ↦ inr (let split : (here ≡ key) ⊎ (here < key) = omega only b in split)
+      ] in
+    let seeks : Bool → Bool → Found = λ yes less. cond yes (found entry' board') (cond less (seek left key) (seek right key)) in
+    elim cases [
+      inl less ↦
+        let other : here ≢ key = omega only less in
+        let differs : eqb here key ≡ false = grind only other in
+        let lower : ltb key here ≡ true = grind only less in
+        finds left low here key entry board rest on_left
+          (sym (ap (λ it. seeks it (ltb key here)) differs ∙ ap (seeks false) lower) ∙ there)
+      | inr (inl same) ↦
+        let equal : eqb here key ≡ true = grind only same in
+        let found_here : found entry' board' ≡ found entry board =
+          sym (ap (λ it. seeks it (ltb key here)) equal) ∙ there in
+        let same_entry : entry' ≡ entry = cc only found_here in
+        absent left low here key rest on_left (inr (omega only same))
+        ∙ ap (λ it. cond it (entry' % 8) (specs.look_up (listed right more) key)) equal
+        ∙ ap (λ it. it % 8) same_entry
+      | inr (inr more_than) ↦
+        let other : here ≢ key = omega only more_than in
+        let differs : eqb here key ≡ false = grind only other in
+        let not_less : ltb key here ≡ false = grind only more_than in
+        absent left low here key rest on_left (inr (omega only more_than))
+        ∙ skips entry' key (listed right more) other
+        ∙ finds right (suc here) high key entry board more on_right
+          (sym (ap (λ it. seeks it (ltb key here)) differs ∙ ap (seeks false) not_less) ∙ there)
+    ]
+
+-- The table's pieces as one list.
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (table ∷ tables) = table ++ joined tables
+
+abbrev pub all_columns : List ℕ → Bool
+all_columns [] = true
+all_columns (entry ∷ rest) = cond (ltb (entry % 8) 7) (all_columns rest) false
+
+abbrev pub every_column : List (List ℕ) → Bool
+every_column [] = true
+every_column (table ∷ tables) = cond (all_columns table) (every_column tables) false
+
+in_two :
+    (table later : List ℕ) (key : ℕ) → all_columns table ≡ true
+    → cond (ltb (specs.look_up table key) 7) (specs.look_up table key) (specs.look_up later key)
+      ≡ specs.look_up (table ++ later) key
+in_two [] _ _ _ = refl
+in_two (entry ∷ table) later key is =
+    let (small, rest) = first_of_both (ltb (entry % 8) 7) _ is in
+    go (eqb (entry / 8) key) small (in_two table later key rest)
+  where
+    go :
+        (it : Bool) → ltb (entry % 8) 7 ≡ true
+        → cond (ltb (specs.look_up table key) 7) (specs.look_up table key) (specs.look_up later key)
+          ≡ specs.look_up (table ++ later) key
+        → cond (ltb (cond it (entry % 8) (specs.look_up table key)) 7) (cond it (entry % 8) (specs.look_up table key))
+            (specs.look_up later key)
+          ≡ cond it (entry % 8) (specs.look_up (table ++ later) key)
+    go true small _ = ap (λ it. cond it (entry % 8) (specs.look_up later key)) small
+    go false _ same = same
+
+pub in_pieces :
+    (tables : List (List ℕ)) (key : ℕ) → every_column tables ≡ true
+    → specs.look_up_any tables key ≡ specs.look_up (joined tables) key
+in_pieces [] _ _ = refl
+in_pieces (table ∷ tables) key is =
+    let (here, rest) = first_of_both (all_columns table) _ is in
+    ap (cond (ltb (specs.look_up table key) 7) (specs.look_up table key)) (in_pieces tables key rest)
+    ∙ in_two table (joined tables) key here
+
+-- What the tree finds is what the program finds.
+abbrev pub Agrees : (tree : Tree) (tables : List (List ℕ)) → Type 0
+Agrees tree tables =
+    (key entry board : ℕ) → seek tree key ≡ found entry board → specs.look_up_any tables key ≡ entry % 8
+
+pub agrees :
+    (tree : Tree) (tables : List (List ℕ)) (high : ℕ) → ordered 0 high tree ≡ true
+    → every_column tables ≡ true → listed tree [] ≡ joined tables → Agrees tree tables
+agrees tree tables high is columns same key entry board there =
+    in_pieces tables key columns ∙ ap (λ it. specs.look_up it key) (sym same)
+    ∙ finds tree 0 high key entry board [] is there
