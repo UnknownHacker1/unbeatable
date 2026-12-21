@@ -118,7 +118,7 @@ function refresh(result) {
   over = result.outcome !== "Your move.";
   shell($("shell"), moves, result);
   $("cost").textContent = `${number(result.steps)} x86 instructions in ${result.time.toFixed(1)} ms`;
-  $("status").textContent = LINES[result.outcome] ?? next();
+  $("status").textContent = broken && result.outcome === "I win." ? "The machine won this one. Take back a move." : LINES[result.outcome] ?? next();
   if (over) markFour(result.outcome === "You win!");
   if (over && !broken) {
     score[{ "I win.": "machine", "You win!": "you", "It's a draw": "draws" }[result.outcome]]++;
